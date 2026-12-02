@@ -14,6 +14,16 @@
   --line:#F0F1F3; --surf:#F5F6F7; --surf2:#EDEFF1;
   --ok:#31C27C; --sbw:9px;   /* 滚动条宽度：列表外的标题/卡片按它补偿，右缘才和行对齐 */
 }
+/* ==jytheme== 六种配色（默认原QQ绿不变；切换时 JS 覆盖 --q 等变量） */
+.lyr .jycoverbg{position:absolute;inset:0;z-index:0;pointer-events:none;opacity:.16;
+  transition:background .5s;filter:blur(24px)}
+.lyr .lbody,.lyr .lscroll{position:relative;z-index:1}
+.jytheme-pick{display:flex;flex-wrap:wrap;gap:8px;padding:10px 4px}
+.jytheme-pick button{width:34px;height:34px;border-radius:50%;border:2px solid transparent;
+  cursor:pointer;transition:transform .15s}
+.jytheme-pick button:hover{transform:scale(1.1)}
+.jytheme-pick button.on{border-color:var(--txt)}
+
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{height:100%}
 body{
@@ -468,6 +478,10 @@ body.maxed .winbtns .icoRestore{display:block}
   color:#93A0AE;font-size:14px;
 }
 .trow .th img{width:100%;height:100%;object-fit:cover;display:block}
+/* ==jylazy== 图片到货淡入：骨架底色已经垫在 .th 上（上面那条 gradient），
+   img 直接顶上来会「啪」一下变亮，淡入看着是「图慢慢出来」而不是闪白。 */
+.trow .th img.thimg{animation:jythin .18s ease-out both}
+@keyframes jythin{from{opacity:0}to{opacity:1}}
 .trow .tt{min-width:0;flex:1}
 .trow .tt .t1{
   font-size:13.5px;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -907,9 +921,21 @@ body.maxed .winbtns .icoRestore{display:block}
   color:rgba(42,39,35,.34);letter-spacing:.4px;transition:color .25s,font-size .25s;
 }
 .lyr .lline:hover{color:rgba(42,39,35,.62)}
-.lyr .lline.cur{font-size:18.5px;font-weight:750;color:var(--q);letter-spacing:.6px}
+/* ==jyfade== 当前行按进度平滑渐变：绿(已唱) → 灰(未唱)，--pct 由 paintLyric 每帧更新 */
+.lyr .lline.cur{font-size:18.5px;font-weight:750;color:var(--q);letter-spacing:.6px;
+  background:linear-gradient(90deg,var(--q) 0%,var(--q) var(--pct,0%),rgba(42,39,35,.30) var(--pct,0%),rgba(42,39,35,.30) 100%);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+/* ==jykaraoke== 逐字：已唱到的字用主题色，未唱到的字淡色 */
+.lyr .lline .kw{color:inherit;transition:color .12s}
+.lyr .lline.cur .kw{color:rgba(42,39,35,.30)}
+.lyr .lline.cur .kw.sung{color:var(--q)}
 .lyr .lline.tr{font-size:12.5px;margin-top:-5px;padding:1px 8px 12px;color:rgba(42,39,35,.28);letter-spacing:.2px}
-.lyr .lline.tr.cur{font-size:14.5px;font-weight:650;color:var(--q)}
+.lyr .lline.tr.cur{font-size:14.5px;font-weight:650;color:var(--q);
+  background:linear-gradient(90deg,var(--q) 0%,var(--q) var(--pct,0%),rgba(42,39,35,.30) var(--pct,0%),rgba(42,39,35,.30) 100%);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+/* ==jytrwords== 译文行也逐字染色：未唱字淡色，已唱字主题色（覆盖父行整行绿） */
+.lyr .lline.tr.cur .kw{color:rgba(42,39,35,.30)}
+.lyr .lline.tr.cur .kw.sung{color:var(--q)}
 .lyr .lempty{position:absolute;inset:0;display:grid;place-items:center;color:rgba(42,39,35,.74);font-size:13px;letter-spacing:1.2px;text-align:center;line-height:1.9;text-shadow:0 1px 0 rgba(255,255,255,.45)}
 /* 无歌词时必须清掉上一首留下的位移，否则空提示会被顶到可视区外，只剩淡淡一行 */
 .lyr .lscroll.isempty{position:static;transform:none!important;transition:none;height:100%}
@@ -2132,6 +2158,17 @@ function loadSongMeta(force){
   }).catch(function(){}).then(function(){ songMetaing = null; });
   return songMetaing;
 }
+/* ==jydispname== 显示用歌名：去掉文件名前缀序号（01 / 02. / 3_ 等），
+   只用于界面显示，不动 curName（歌词/进度匹配仍用完整文件名） */
+function jyDispTitle(n){
+  var s = String(n || "");
+  /* 序号后必须有空格或分隔符，避免把「3Q」「7 sentiment」的开头数字吃掉 */
+  s = s.replace(/^\s*\d{2,3}[\.\、\-_\)）]?\s+/, "");
+  s = s.replace(/^\s*\d{2,3}[\.\uff0e]\s*/, "");
+  s = s.replace(/\.(mp3|flac|ogg|m4a|wav|ape)$/i, "");
+  return s.trim() || String(n || "");
+}
+
 function splitName(n){
   n = n || "";
   var m = songMeta[n];
@@ -2789,32 +2826,41 @@ function renderTable(boxId, list, opt){
                     '<div class="al">' + esc(item.online ? "在线" : (mt.album || opt.album || "—")) + '</div>' +
                     '<div class="du">' + (durShow ? fmt(durShow) : "--:--") + '</div>' +
                     '<div class="sz">' + (mt.size ? fmtSize(mt.size) : "—") + '</div>';
-    // 缩略图：每行独立加载（缩略图已在后台预生成，是纯文件读取），
-    // 失败换个带时间戳的地址重试一次，再退回首字占位。
-    // 在线歌曲还没下载、本地没有封面文件 —— 走 /api/online_cover 按 id 去源站取
-    (function(thId2, nm, it){
+    // 缩略图：==jylazy== 进视口才发请求。以前这里每行一个 new Image() 直接 load，
+    // 曲库 580 首就是 580 个请求一起排队，首屏那十几张被堵在最后面（列表滚起来一片灰）。
+    // 服务端现在把缩略图地址直接放在列表里（==jycoverurl==），拿到就用，不用再按名字问一次。
+    // ⚠ 这段跑在 box.appendChild(row) **之前**，这时候 getElementById 查不到行内的元素
+    //   （未挂载的子树不在文档里）—— 必须从 row 里 querySelector 取，否则整段直接 return，
+    //   表现就是「列表全是灰格子，一个封面都不加载」。
+    (function(thId2, nm, it, rowRef){
+      var box = rowRef ? rowRef.querySelector("#" + thId2) : $(thId2);
+      if(!box) return;
       var coverUrl = (it && it.online && it.id)
-        ? MM + "/api/online_cover?id=" + encodeURIComponent(it.id)
-        : MM + "/api/cover?name=" + encodeURIComponent(nm);
-      var img = new Image();
-      img.onload = function(){
-        var box = $(thId2);
-        if(!box) return;
-        box.innerHTML = "";
-        box.appendChild(img);
-        img.style.width = "100%"; img.style.height = "100%"; img.style.objectFit = "cover";
-      };
-      img.onerror = function(){
-        if(!img.dataset.retry){
-          img.dataset.retry = "1";
-          img.src = coverUrl + "&r=" + Date.now();
-          return;
-        }
-        var box = $(thId2);
-        if(box && !box.querySelector("img")) box.textContent = splitName(nm).title.slice(0, 1) || "♪";
-      };
-      img.src = coverUrl;
-    })(thId, name, item);
+        ? MM + "/api/online_cover?w=200&id=" + encodeURIComponent(it.id)
+        : (it && typeof it.cover === "string" && it.cover.charAt(0) === "/")
+          ? MM + it.cover
+          : MM + "/api/cover?name=" + encodeURIComponent(nm) + "&w=200";
+      jyLazy(box, function(){
+        var img = new Image();
+        img.className = "thimg";
+        img.onload = function(){
+          var b = $(thId2);
+          if(!b) return;
+          b.innerHTML = "";
+          b.appendChild(img);
+        };
+        img.onerror = function(){
+          if(!img.dataset.retry){
+            img.dataset.retry = "1";
+            img.src = coverUrl + "&r=" + Date.now();
+            return;
+          }
+          var b = $(thId2);
+          if(b && !b.querySelector("img")) b.textContent = splitName(nm).title.slice(0, 1) || "♪";
+        };
+        img.src = coverUrl;
+      });
+    })(thId, name, item, row);
     var op = document.createElement("div");
     op.className = "op";
     /* v3.79：原来这里是「▶ 播放 + 🗑 删除」两颗小图标（在线行还有 ⬇ 下载）。
@@ -4424,7 +4470,11 @@ function poll(){
          !(swG && (pos > 4 || pendLive())) && !zeroSuspect && !pauseHold &&
          playing && devPosSec >= 0 && devPosOwned(curName) &&
          !(baseDur > 3 && devPosSec > baseDur + 8)){
-        if(Math.abs(rawOffset() - devPosSec) > 8){
+        /* ==jylrcjump== 设备位置倒退(断流重拉)时不拉回进度轴：
+           否则 pos 197->0 会把歌词/进度甩回开头，设备反复重拉就来回跳。
+           只保留「设备超前」(原生抢切/起播)的纠正能力。 */
+        var _devBehind = (typeof rawOffset === "function") && devPosSec < rawOffset() - 8;
+        if(!_devBehind && Math.abs(rawOffset() - devPosSec) > 8){
           baseOffset = devPosSec; baseTs = Date.now();
         }
       }
@@ -4884,9 +4934,9 @@ function updateMeta(){
     _locFabName = curName;
     syncLocateFabSoon();
   }
-  $("pName").textContent = curName ? sp.title : "未在播放";
+  $("pName").textContent = curName ? jyDispTitle(sp.title) : "未在播放";
   $("pArt").textContent = curName ? (sp.artist || "") : "在左侧列表点一首歌开始";
-  $("lyrName").textContent = sp.title;
+  $("lyrName").textContent = jyDispTitle(sp.title);
   $("lyrArt").textContent = sp.artist || "";
   trayNowPush();          // 换歌了：托盘菜单里的「正在播放」跟着换
   renderAvlag();          // 换歌了：音画补偿跟着切到这首自己的值（没设过就是默认）
@@ -4945,6 +4995,10 @@ function boxPause(){
    剩下 5 下像「按坏了」。阈值缩到 350ms（够拦住同一拍的重复派发），
    被拦住时给一次轻提示（1.2 秒内只提示一次，不刷屏）。 */
 var playGate = 0, playGateMsgAt = 0;
+/* ==jyresume-del== 2026-12-01：撤掉「继续上次播放」按钮连同本地进度记录（用户要求）。
+   这台 L05B 不支持 seek（MiOT (3,1) 恒回 -704220008），跳进度本来也做不到；
+   回退旧引擎后它只剩「重播上一首」，跟点歌一个效果还占位。 */
+
 $("btnPlay").onclick = function(){
   var _now = Date.now();
   if(_now - playGate < 350){
@@ -5122,8 +5176,35 @@ function pcVolRescue(silent){
   return nv;
 }
 var pcLastVol = 60;   // 静音前的音量，取消静音要回到它，而不是写死 60
+/* ==jymute== 静音：电脑本地走 audio.volume=0；音箱不接受音量 0，
+   所以音箱这边走「降到 5」。以前这里是发 __jymute_pause__ 让 songloft 的
+   mina/pause 接手；songloft 下线时那条链路一起删了 —— 再发就是一条
+   没人接的空命令（点了显示已静音、实际什么都没发生）。取消时恢复原音量。 */
+var boxMuted = false;
+var boxVolBak = 0;      // 静音前的音箱音量，取消静音回到它
 function toggleMutePc(){
   var muted = $("volIco").dataset.mute === "1";
+  /* 音箱参与且电脑不单独出声 → 走设备音量 */
+  if(boxOn() && BOX_ONLINE && !pcOn()){
+    if(!muted){
+      boxMuted = true;
+      mutePc = true;
+      boxVolBak = boxVol > 0 ? boxVol : 35;
+      applyVolume(5);              // 设备侧降到 5；renderVolIco(0) 只改图标不改滑杆
+      renderVolIco(0);
+      toast("已静音（音量 5，进度继续）");
+    }else{
+      boxMuted = false;
+      mutePc = false;
+      var rv = boxVolBak > 0 ? boxVolBak : 35;
+      applyVolume(rv);
+      if($("vol")) $("vol").value = rv;
+      renderVolIco(rv);
+      toast("已取消静音");
+    }
+    return;
+  }
+  /* 电脑本地：保持原来的音量0逻辑 */
   var cur = parseInt($("vol").value, 10) || 0;
   if(!muted && cur > 0){ pcLastVol = cur; pcVolKeep(cur); }
   var v = muted ? (pcLastVol > 0 ? pcLastVol : 60) : 0;
@@ -5635,7 +5716,7 @@ function locateCurrent(){
   var rows = document.querySelectorAll(".view.on .trow"), hit = null;
   for(var i = 0; i < rows.length; i++){
     var r = rows[i];
-    var isC = (r.dataset.name === nm || r.dataset.disp === nm);
+    var isC = ((r.dataset.name||"").trim() === nm || (r.dataset.disp||"").trim() === nm);
     r.classList.toggle("cur", isC);
     if(isC && !hit) hit = r;
   }
@@ -5664,9 +5745,17 @@ function syncLocateFab(){
   if(!nm || (VIEW !== "library" && VIEW !== "pl")){ f.classList.remove("on"); return; }
   var rows = document.querySelectorAll(".view.on .trow"), hit = null;
   for(var i = 0; i < rows.length; i++){
-    if(rows[i].dataset.name === nm || rows[i].dataset.disp === nm){ hit = rows[i]; break; }
+    if((rows[i].dataset.name||"").trim() === nm || (rows[i].dataset.disp||"").trim() === nm){ hit = rows[i]; break; }
   }
-  if(!hit){ f.classList.remove("on"); return; }
+  /* ==jylocatefab== 虚拟滚动下当前歌的行可能没渲染进DOM（只渲染可视区），
+     hit为空不代表列表里没这首。改查数据层 libSongs：有就显示定位键，
+     点了 locateCurrent 会切回all tab重渲染再滚过去；数据层也没有才隐藏。 */
+  if(!hit){
+    var _inData=false;
+    try{ if(VIEW==="library" && typeof libSongs!=="undefined") _inData=libSongs.some(function(s){return (s||"").trim()===nm;}); }catch(e){}
+    f.classList.toggle("on", _inData);
+    return;
+  }
   var box = hit.closest(".vbody");
   var br = box ? box.getBoundingClientRect()
                : { top: 0, bottom: window.innerHeight };
@@ -6653,14 +6742,102 @@ function playThemeSongs(songs, start){
    返回时原样放回（连滚动位置一起），不重新请求推荐接口 —— 秒回、不闪。 */
 var recKeep = null;      // { nodes:[…], top:滚动位置 }
 
+/* ==jythumb== 列表/卡片一律要 200px 缩略图：服务端原图 1000px≈150KB，
+   发现页一屏几十张就是 4~5MB，平板光解码就卡。播放页/唱片大图另走原图。 */
+function jyThumbUrl(u){
+  u = String(u || "");
+  if(!u) return u;
+  if(/[?&]big=1/.test(u)) return u;          // 高清请求不动
+  if(/[?&]w=\d+/.test(u)) return u;          // 已经带了（服务端给的列表里就有），别叠成 &w=200&w=200
+  return u + (u.indexOf("?") >= 0 ? "&" : "?") + "w=200";
+}
+/* ==jyprefetch== 发现页的封面提前进浏览器缓存。
+   点进去才拉的话，十几张图要现等（源站封面原来还是原图，一张 27~155 KB）。
+   启动 2.5 秒后静默拉一次推荐，把封面按 80ms 错峰预热 —— 只预热前 14 张，
+   再多会把语音/播放要用的带宽挤掉。失败了不吭声，发现页照旧自己拉。 */
+/* ==jyrecpend== v4.72：预热与「点开发现」共用**同一个请求**。
+   以前预热自己发一次、点开又发一次；点得快的时候（预热还没回来）用户
+   要等的是第二个请求 —— 遇上冷 key 就是 6~14 秒，白等一次。 */
+var REC_PEND = null;          /* { q: 完整请求串, p: promise } */
+function recFetchAll(){
+  /* 键用**完整 URL**（含 seed/likes/tags），不能用口径 ——
+     否则「换一批」递增了 recSeed，却会命中预热留下的那份旧 promise，按了没反应。 */
+  var q = recQuery();
+  if(REC_PEND && REC_PEND.q === q) return REC_PEND.p;
+  var p = api(MM + q, { timeout: 45000 });
+  REC_PEND = { q: q, p: p };
+  /* 落定就清掉（成功失败都清），否则后面每次进来都拿到这份旧 promise */
+  var clear = function(){ if(REC_PEND && REC_PEND.p === p) REC_PEND = null; };
+  p.then(clear, clear);
+  return p;
+}
+function jyWarmRec(){
+  if(window.__jyWarmRun) return;
+  window.__jyWarmRun = 1;
+  var tk = recTagKey();
+  /* v4.71：按发现页真实口径（limit=12 + seed + 当前标签）预热，
+     并把这份 JSON 落成今天的快照 —— 以前抓完只用来算封面地址，等于白请求一次。 */
+  recFetchAll().then(function(d){
+    if(d && !d.stale && ((d.online && d.online.length) || (d.local && d.local.length)))
+      recSnapPut(tk, d);
+    /* 发现页首屏 = 单曲卡 + 主题歌单卡（歌单卡用第一首歌的封面）。
+       两拨一起预热，点进去才不用现等。 */
+    var ss = [].concat((d && d.online) || [], (d && d.local) || []);
+    ((d && d.playlists) || []).forEach(function(p){ var s0 = (p.songs || [])[0]; if(s0) ss.push(s0); });
+    ss.slice(0, 30).forEach(function(s, i){
+      var u = s && s.cover;
+      if(!u) return;
+      if(u.charAt(0) === "/") u = MM + u;
+      if(/\/(api\/cover|api\/online_cover)\?/i.test(u)) u = jyThumbUrl(u);
+      setTimeout(function(){ try{ var im = new Image(); im.decoding = "async"; im.src = u; }catch(e){} }, 60 * i);
+    });
+  }).catch(function(){});
+}
+/* v4.72：预热不再死等 2.5 秒 —— 页面 load 完（首屏列表/封面已经发出去）就开跑，
+   只留 250ms 让首屏先占带宽。load 迟迟不来（图多/慢网）也有 4 秒兜底。 */
+(function(){
+  var kicked = 0;
+  function kick(){
+    if(kicked) return; kicked = 1;
+    setTimeout(jyWarmRec, 250);
+  }
+  if(document.readyState === "complete") kick();
+  else window.addEventListener("load", kick, { once: true });
+  setTimeout(kick, 4000);
+})();
+/* ==jylazy== 进视口才发请求。列表几百行时，原生 loading=lazy 只省流量不省排队 ——
+   一起塞进去的请求会把首屏那几张堵在后面（每域 6 个并发）。这里按视口前后 420px
+   放行，滚动到附近才开始加载。 */
+var _jyIO = null;
+function jyLazy(el, fn){
+  if(!el) return;
+  if(typeof IntersectionObserver === "undefined"){ fn(); return; }
+  el.__jylazy = fn;
+  if(!_jyIO){
+    _jyIO = new IntersectionObserver(function(es){
+      for(var i = 0; i < es.length; i++){
+        var e = es[i];
+        if(!e.isIntersecting) continue;
+        _jyIO.unobserve(e.target);
+        var f = e.target.__jylazy;
+        e.target.__jylazy = null;
+        if(f){ try{ f(); }catch(err){} }
+      }
+    }, { root: null, rootMargin: "420px 0px" });
+  }
+  _jyIO.observe(el);
+}
 /* 单曲的封面候选（服务端给的 cover 最准 → 在线歌按 id → 本地按文件名兜底） */
 function songCoverCands(s){
   if(!s) return [];
   var out = [], push = function(u){ if(u && out.indexOf(u) < 0 && out.length < 4) out.push(u); };
-  if(s.cover) push(String(s.cover).indexOf("http") === 0 ? s.cover : MM + s.cover);
+  /* s.cover 以前是 bool（旧服务端），直接拼会得到 http://…:58091true、白 404 一次。
+     现在服务端给的是 /api/cover?…&w=200 路径；bool 就当没有，交给下面按名字兜底。 */
+  if(typeof s.cover === "string" && s.cover)
+    push(jyThumbUrl(s.cover.indexOf("http") === 0 ? s.cover : MM + s.cover));
   if(s.online && s.id && /^(\d+|wy:)/i.test(String(s.id)))
-    push(MM + "/api/online_cover?id=" + encodeURIComponent(s.id));
-  if(s.name) push(MM + "/api/cover?name=" + encodeURIComponent(s.name));
+    push(MM + "/api/online_cover?w=200&id=" + encodeURIComponent(s.id));
+  if(s.name) push(MM + "/api/cover?name=" + encodeURIComponent(s.name) + "&w=200");
   return out;
 }
 function thumbFill(el, s){
@@ -6787,18 +6964,18 @@ function themeCoverUrls(p){
      比下面自己按 id 猜靠谱得多（猜不到 wy:/kw: 前缀的） */
   for(i = 0; i < ss.length && out.length < 2; i++){
     s = ss[i];
-    if(s && s.cover) add(String(s.cover).indexOf("http") === 0 ? s.cover : MM + s.cover);
+    if(s && typeof s.cover === "string" && s.cover) add(jyThumbUrl(s.cover.indexOf("http") === 0 ? s.cover : MM + s.cover));
   }
   // 再在线歌：只认纯数字 id（那是源A的），online_cover 才有办法取
   for(i = 0; i < ss.length && out.length < 3; i++){
     s = ss[i];
     if(s && s.online && s.id && /^(\d+|wy:)/i.test(String(s.id)))
-      add(MM + "/api/online_cover?id=" + encodeURIComponent(s.id));
+      add(MM + "/api/online_cover?w=200&id=" + encodeURIComponent(s.id));
   }
   // 最后本地歌：读本地封面缓存，没有网络开销，用来兜在线歌取不到的情况
   for(i = 0; i < ss.length && out.length < 6; i++){
     s = ss[i];
-    if(s && !s.online && s.name) add(MM + "/api/cover?name=" + encodeURIComponent(s.name));
+    if(s && !s.online && s.name) add(MM + "/api/cover?name=" + encodeURIComponent(s.name) + "&w=200");
   }
   /* ④ 一首封面都没有（歌单里的歌全没图 / 空卡）：按歌单名字找一张。
      App 端（remote.html 的 themeCoverUrls）早就有这一步，PC 一直没有 ——
@@ -7169,6 +7346,77 @@ function fitRecHeightsSoon(){
    整块盖成「请求超时」—— 用户看到的就是截图里那张：标签明明选上了，正文却是超时。
    规矩：只有最新一发的响应/失败准许写界面。 */
 var recSeq = 0, recSlowT = 0, recRetried = 0;
+/* ==jyrecsnap== v4.71 发现页「提前缓存」。
+   以前每次进发现页都要按这种顺序走一遍：占位符 → 清空 → 重建整页卡片，
+   冷 key 还得等服务器真搜一遍上游（这里自己的注释都写着「实测 6~14 秒」）。
+   现在三层：
+     ① 同一口径（同一组标签）已经画好 → DOM 一个字都不动，直接返回；
+     ② 跨会话用 localStorage 里**今天的**快照先画出来，0 网络；
+     ③ 后台静默更新快照，只有内容真变了、且没在翻页，才重绘。 */
+var REC_SNAP = null;        // { d:"YYYYMMDD", k:口径, t:时间, v:推荐 JSON }
+var REC_SESS = "";          // 当前屏幕上这份对应的口径
+var REC_SIG = "";           // 当前屏幕内容的指纹
+var recRefreshT = 0;
+function recDay(){
+  var n = new Date();
+  return n.getFullYear() + ("0" + (n.getMonth() + 1)).slice(-2) + ("0" + n.getDate()).slice(-2);
+}
+function recTagKey(){
+  return recTags.length ? ("pick:" + recTags.slice().sort().join(",")) : "auto";
+}
+function recSig(d){
+  var a = [].concat((d && d.online) || [], (d && d.local) || []);
+  return a.slice(0, 5).map(function(x){
+    return (x && (x.id || x.name || x.title)) || "";
+  }).join("|") + "#" + a.length;
+}
+function recSnapGet(k){
+  try{
+    var o = REC_SNAP || JSON.parse(localStorage.getItem("jy_rec_snap") || "null");
+    /* 只认今天的、同口径的 —— 昨天的快照顶上来，用户会以为推荐没换 */
+    if(o && o.d === recDay() && o.k === k && o.v) return o;
+  }catch(e){}
+  return null;
+}
+function recSnapPut(k, v){
+  try{
+    REC_SNAP = { d: recDay(), k: k, t: Date.now(), v: v };
+    localStorage.setItem("jy_rec_snap", JSON.stringify(REC_SNAP));
+  }catch(e){}
+}
+function recQuery(){
+  /* v4.01：必须显式带 tagmode ——
+     服务端在**没传 tagmode** 时会回退到它自己存的那份 _jy["tags"]，
+     于是用户「取消全部标签」之后推荐还是按旧标签生成（这条一直是坏的）。
+       pick = 用户手选了标签，就按这组生成；
+       auto = 一个都没选，回到当天默认口味。 */
+  var q = "/api/recommend?limit=12&seed=" + recSeed
+        + "&tagmode=" + (recTags.length ? "pick" : "auto");
+  if(recTags.length) q += "&tags=" + encodeURIComponent(recTags.join(","));
+  /* 注意：saveRecTags() 里那条 POST /api/tags 仍然保留（服务端别处还要读这份持久化），
+     只是推荐请求不再依赖它 —— 每次都在 URL 里说清楚 mode 与 tags。 */
+  // 红心只在本机 localStorage，服务端看不到，带上一起算口味（| 分隔：歌名里逗号太多）
+  if(LIKES.length) q += "&likes=" + encodeURIComponent(LIKES.slice(0, 60).join("|"));
+  return q;
+}
+/* 后台静默刷新：只更新快照；内容变了才重绘（还要用户没在往下翻）。 */
+function recSnapRefresh(k, delay){
+  clearTimeout(recRefreshT);
+  recRefreshT = setTimeout(function(){
+    if(REC_SESS !== k || recKeep) return;            // 已切走 / 正在看歌单详情
+    api(MM + recQuery(), { timeout: 20000 }).then(function(d){
+      if(!d || (!d.online && !d.local)) return;
+      recSnapPut(k, d);
+      if(REC_SESS !== k || recKeep) return;
+      if(d.stale) return;                            // 服务端也是旧结果，等它算完
+      var box = $("recBody");
+      if(!box || (box.scrollTop || 0) > 40) return;
+      if(recSig(d) === REC_SIG) return;
+      paintRec(d);
+      var why = $("recWhy"); if(why) why.textContent = "根据你的口味生成";
+    }).catch(function(){});
+  }, delay || 5000);
+}
 function loadRecommend(){
   var my = ++recSeq;
   recRetried = 0;
@@ -7186,22 +7434,30 @@ function loadRecommend(){
   var dnow = new Date();
   $("rhDay").textContent = dnow.getDate();
   $("rhSub").textContent = (dnow.getMonth() + 1) + "月 · 周" + "日一二三四五六".charAt(dnow.getDay());
-  $("recBody").innerHTML = '<div class="empty">正在生成推荐…</div>';
+  var vr0 = $("viewRec");
+  var inDetail = !!(vr0 && vr0.classList.contains("thvmode"));
+  var tk = recTagKey();
+  /* ① 同一口径已经画好 —— 反复切回发现页不该再整页重建一遍。 */
+  if(!inDetail && REC_SESS === tk && $("recBody").firstChild &&
+     lastRecItems && lastRecItems.length){
+    recSnapRefresh(tk, 8000);
+    return;
+  }
   recKeep = null;                         // 重新生成就把「歌单详情」的旧节点丢掉，别返回过期内容
-  (function(){ var vr = $("viewRec"); if(vr) vr.classList.remove("thvmode"); })();
+  if(vr0) vr0.classList.remove("thvmode");
   recSideSt = null;                       // 上一批的分页状态作废，别把旧序号接上去
-  /* v4.01：必须显式带 tagmode ——
-     服务端在**没传 tagmode** 时会回退到它自己存的那份 _jy["tags"]，
-     于是用户「取消全部标签」之后推荐还是按旧标签生成（这条一直是坏的）。
-       pick = 用户手选了标签，就按这组生成；
-       auto = 一个都没选，回到当天默认口味。 */
-  var q = "/api/recommend?limit=12&seed=" + recSeed
-        + "&tagmode=" + (recTags.length ? "pick" : "auto");
-  if(recTags.length) q += "&tags=" + encodeURIComponent(recTags.join(","));
-  /* 注意：saveRecTags() 里那条 POST /api/tags 仍然保留（服务端别处还要读这份持久化），
-     只是推荐请求不再依赖它 —— 每次都在 URL 里说清楚 mode 与 tags。 */
-  // 红心只在本机 localStorage，服务端看不到，带上一起算口味（| 分隔：歌名里逗号太多）
-  if(LIKES.length) q += "&likes=" + encodeURIComponent(LIKES.slice(0, 60).join("|"));
+  /* ② 今天已有快照：先画出来。点下去就有卡片，不再对着占位符等服务器。 */
+  var snap = recSnapGet(tk);
+  if(snap){
+    var why0 = $("recWhy"); if(why0) why0.textContent = "已缓存 · 正在更新";
+    paintRec(snap.v);
+    REC_SESS = tk;
+    recSnapRefresh(tk, 4000);
+    return;
+  }
+  $("recBody").innerHTML = '<div class="empty">正在生成推荐…</div>';
+  /* 预热可能已经在飞（见 jyWarmRec）：recFetchAll 会把那次请求复用过来，
+     不再多发一个 —— 冷 key 时这一下能省掉整整一次 6~14 秒的等待。 */
   /* 首次生成要真搜上游（实测 6~14 秒，偶发更久），15 秒会误杀；
      放长到 45 秒并给一句「在等服务器」，比 15 秒直接报错诚实。 */
   clearTimeout(recSlowT);
@@ -7209,10 +7465,37 @@ function loadRecommend(){
     if(my !== recSeq) return;
     var why = $("recWhy"); if(why) why.textContent = "服务器正在生成（首次较慢，最多 45 秒）…";
   }, 5000);
-  api(MM + q, { timeout: 45000 }).then(function(d){
+  recFetchAll().then(function(d){
     if(my !== recSeq) return;        // v4.06：过期结果，绝不落屏
     clearTimeout(recSlowT);
     $("recWhy").textContent = d.reason || "根据你的口味生成";
+    paintRec(d);
+    REC_SESS = tk;
+    /* 服务端给的是顶替用的旧结果（stale）：它正在后台重算，过几秒自己来取新的；
+       新结果顺手存成今天的快照，下次开客户端直接就有。 */
+    if(d.stale) recSnapRefresh(tk, 6000);
+    else recSnapPut(tk, d);
+  }).catch(function(e){
+    if(my !== recSeq) return;        // v4.06：过期的失败更不许把新结果盖掉
+    clearTimeout(recSlowT);
+    /* 真超时：自动再来一次（标签还在，结果一样准）。只重试一次，别无限循环。 */
+    if(/超时/.test((e && e.message) || "") && !recRetried){
+      recRetried = 1;
+      $("recBody").innerHTML = '<div class="empty">服务器在生成推荐（首次较慢），自动重试一次…</div>';
+      setTimeout(function(){ if(my === recSeq) loadRecommend(); }, 600);
+      return;
+    }
+    $("recBody").innerHTML = '<div class="empty">推荐加载失败：' + esc(e.message) + '</div>';
+    /* 顶部那句小字原来一直停在「正在生成今日歌单…」，看着像还在转圈；
+       现在跟正文一起给出失败提示，并指路「换一批」（它就在同一条卡片上）。 */
+    $("recWhy").textContent = "推荐没加载出来 · 点右边「换一批」重试";
+  });
+}
+
+/* 把一份推荐 JSON 铺成整页（网络结果与本地快照共用同一条渲染路径）。 */
+function paintRec(d){
+  REC_SIG = recSig(d);
+  {
     var box = $("recBody");
     box.innerHTML = "";
     var onl = d.online || [], loc = d.local || [];
@@ -7248,24 +7531,97 @@ function loadRecommend(){
     }
     if(!onl.length && !loc.length && !(d.playlists && d.playlists.length))
       box.innerHTML = '<div class="empty">暂无推荐，多播放几首歌后会更准</div>';
-  }).catch(function(e){
-    if(my !== recSeq) return;        // v4.06：过期的失败更不许把新结果盖掉
-    clearTimeout(recSlowT);
-    /* 真超时：自动再来一次（标签还在，结果一样准）。只重试一次，别无限循环。 */
-    if(/超时/.test((e && e.message) || "") && !recRetried){
-      recRetried = 1;
-      $("recBody").innerHTML = '<div class="empty">服务器在生成推荐（首次较慢），自动重试一次…</div>';
-      setTimeout(function(){ if(my === recSeq) loadRecommend(); }, 600);
-      return;
-    }
-    $("recBody").innerHTML = '<div class="empty">推荐加载失败：' + esc(e.message) + '</div>';
-    /* 顶部那句小字原来一直停在「正在生成今日歌单…」，看着像还在转圈；
-       现在跟正文一起给出失败提示，并指路「换一批」（它就在同一条卡片上）。 */
-    $("recWhy").textContent = "推荐没加载出来 · 点右边「换一批」重试";
-  });
+  }
 }
 
 /* ---------------- 歌词 ---------------- */
+/* ==jykaraoke== 逐字歌词解析（参照 songloft f705992 / issue #483） */
+function _jyTime(mm, ss, frac){
+  var f = frac ? parseInt((frac + "000").slice(0,3),10)/1000 : 0;
+  return parseInt(mm,10)*60 + parseInt(ss,10) + f;
+}
+function _jyKaraokeTimes(s){
+  /* 从逐字行正文里抽出 (起始时间, 文本) 序列；返回 null 表示不是逐字格式 */
+  var out = [], m;
+  /* 格式3：绝对单尖括号 <mm:ss.xxx>字 */
+  var re3 = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>([^<]*)/g;
+  /* 格式2：绝对双括号 [[mm:ss.xx]]字 */
+  var re2 = /\[\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\]([^\[]*)/g;
+  /* 格式1：洛雪相对偏移 <off,dur>字（off 毫秒，相对行首） */
+  var re1 = /<(-?\d+),(\d+)>([^<]*)/g;
+  var which = 0;
+  if(re3.test(s)){ which = 3; re3.lastIndex = 0; }
+  else if(re2.test(s)){ which = 2; re2.lastIndex = 0; }
+  else if(re1.test(s)){ which = 1; re1.lastIndex = 0; }
+  else return null;
+  var re = which===3 ? re3 : (which===2 ? re2 : re1);
+  while((m = re.exec(s)) !== null){
+    var txt = (m[which===1 ? 3 : 4] || "").trim();
+    if(!txt) continue;                       /* 空占位标签跳过 */
+    var t;
+    if(which===1) t = (parseInt(m[1],10)/1000);
+    else t = _jyTime(m[1], m[2], m[3]);
+    out.push({ t: t, s: txt });
+  }
+  return out.length ? out : null;
+}
+/* ==jyestimate== 逐行 LRC → 估算逐字时间戳（无真逐字时启用） */
+function _jyEstimateWords(lines){
+  if(!lines || !lines.length) return lines;
+  /* 只要有一行带真逐字数据，就整首不估算 */
+  for(var i=0;i<lines.length;i++) if(lines[i].words && lines[i].words.length) return lines;
+  for(var i=0;i<lines.length;i++){
+    var ln = lines[i];
+    var s = String(ln.s || "");
+    if(!s) continue;
+    /* 行时长：到下一行；过长截断 */
+    var dur = 4;
+    if(i+1 < lines.length) dur = Math.max(0.4, lines[i+1].t - ln.t);
+    if(dur > 12) dur = 12;
+    /* 切字：中文单字，英文/数字按词，标点跟着前字不单独计时 */
+    var units = [];
+    var buf = "";
+    for(var k=0;k<s.length;k++){
+      var ch = s.charAt(k);
+      if(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(ch)){
+        if(buf){ units.push(buf); buf=""; }
+        units.push(ch);
+      } else if(/[A-Za-z0-9']/.test(ch)){
+        buf += ch;
+      } else {
+        if(buf){ units.push(buf); buf=""; }
+        /* 标点/空格：并到前一个 unit（不单独占时间） */
+        if(units.length) units[units.length-1] += ch;
+      }
+    }
+    if(buf) units.push(buf);
+    if(!units.length) continue;
+    var step = dur / units.length;
+    var words = [];
+    for(var j=0;j<units.length;j++){
+      words.push({ t: ln.t + j*step, s: units[j], e: ln.t + (j+1)*step });
+    }
+    ln.words = words;
+  }
+  return lines;
+}
+
+
+function _jyKaraokeFinish(lines){
+  /* end 取下一字 start；行末字用下一行第一个字的 start；末行兜底 +4s */
+  for(var i=0;i<lines.length;i++){
+    var ws = lines[i].words;
+    if(!ws || !ws.length) continue;
+    for(var j=0;j<ws.length;j++){
+      if(j < ws.length-1) ws[j].e = ws[j+1].t;
+      else if(i+1 < lines.length && lines[i+1].words && lines[i+1].words.length)
+        ws[j].e = lines[i+1].words[0].t;
+      else ws[j].e = ws[j].t + 4;
+    }
+  }
+  return lines;
+}
+
 function parseLrc(txt){
   var out = [];
   String(txt || "").split(/\r?\n/).forEach(function(line){
@@ -7292,10 +7648,14 @@ function parseLrc(txt){
     if(/著作权|翻译作品|TME享有|版权归|未经许可|版权所有/.test(s)) return;
     if(/^[^：:]{1,20}[：:]\s*$/.test(s)) return;
     if(/^(主歌|副歌|过渡|前奏|间奏|尾奏|尾声|Verse|Chorus|Bridge|Intro|Outro|Hook|Pre-?Chorus|Rap|Interlude|Instrumental)\s*[A-D]?[0-9]?\s*$/i.test(s)) return;
-    if(s) times.forEach(function(tt){ out.push({ t: tt, s: s }); });
+    var _w = _jyKaraokeTimes(s);   /* ==jykaraoke== 逐字：相对偏移要加行首 t */
+    if(_w && _w[0] && _w[0].t < 60 && s.indexOf("<0,") === 0){
+      for(var wi=0; wi<_w.length; wi++) _w[wi].t += t;
+    }
+    if(s) times.forEach(function(tt){ out.push({ t: tt, s: s, words: _w ? _w.map(function(w){return {t:w.t,s:w.s};}) : null }); });
   });
   out.sort(function(a,b){ return a.t - b.t; });
-  return lrcGroups(out);
+  return lrcGroups(_jyKaraokeFinish(_jyEstimateWords(out)));   /* ==jyestimate== 无逐字歌词时估算 */
 }
 /* 双语歌词：把「外语原文 + 紧跟的中文翻译」配成一组，两行同时高亮。
    常见双语 LRC 长这样（翻译行时间戳往往等于下一句原文）：
@@ -7497,6 +7857,25 @@ function lrcGroups(lines){
       }
     }
   }
+  /* ==jytrwords== 译文行也生成逐字时间戳：按译文字数均分原文行的时间跨度，
+     让原文逐字亮的同时译文也逐字亮（而不是整行绿） */
+  _out.forEach(function(ln){
+    if(!ln.tr || (ln.words && ln.words.length)) return;
+    var orig = null;
+    for(var z=0; z<_out.length; z++){
+      if(_out[z].gi === ln.gi && !_out[z].tr){ orig = _out[z]; break; }
+    }
+    if(!orig || !orig.words || !orig.words.length) return;
+    var txt = String(ln.s||"");
+    if(!txt) return;
+    var t0 = orig.words[0].t;
+    var t1 = orig.words[orig.words.length-1].e || (orig.t + 2);
+    var n = txt.length;
+    var step = Math.max(0.05, (t1 - t0) / n);
+    var ws = [];
+    for(var q=0; q<n; q++) ws.push({ t: t0 + q*step, s: txt.charAt(q), e: t0 + (q+1)*step });
+    ln.words = ws;
+  });
   return _out;
 }
 /* 取出与第 i 行同组的行区间 [首, 尾] */
@@ -7508,6 +7887,56 @@ function lrcGroupRange(i){
   while(a > 0 && lrcLines[a-1].gi === gi) a--;
   while(b < n-1 && lrcLines[b+1].gi === gi) b++;
   return [a, b];
+}
+/* ==jyfade== 本组走完要多久：取「下一组首行」的 t，跳过同组里的译文行。
+   以前直接取 a+1 —— 双语歌 a+1 就是译文（时间戳几乎等于本行），span 被 max(0.3)
+   兜成 0.3 秒，渐变看着是「啪一下满格」，等于没有平缓变色。 */
+/* ==jyfade== 一句「正常该唱多久」：LRC 只有起始时间，「结束」得靠下一行起点推。
+   间奏一长，上一句就被拖进整段伴奏里（18.6% 的句子间隔 > 本曲中位 1.6 倍，
+   最长有 53 秒的 —— 那就是「没词的伴奏部分也算进去了」）。
+   判据不能只看间隔：长句本来就该久。这里按**字数 × 本曲语速**算期望时长，
+   间隔明显超过期望才截断，慢歌/长句不会被误伤。 */
+function lrcCharN(s){
+  s = String(s || "");
+  var m = s.match(/[0-9A-Za-z\u00C0-\u024F\u3040-\u30FF\uAC00-\uD7AF\u4E00-\u9FFF]/g);
+  return m ? m.length : 0;
+}
+var _pace = null, _paceFor = null;
+function lrcPace(){
+  if(_paceFor === lrcLines && _pace) return _pace;
+  _paceFor = lrcLines;
+  var n = lrcLines.length, starts = [], gaps = [], rates = [];
+  for(var i = 0; i < n; i++){
+    if(i === 0 || (lrcLines[i].gi !== lrcLines[i-1].gi)) starts.push(i);   // 每组只算首行
+  }
+  for(var j = 0; j < starts.length - 1; j++){
+    var a = starts[j], t0 = lrcLines[a].t || 0, t1 = lrcLines[starts[j+1]].t || 0;
+    var d = t1 - t0;
+    if(d <= 0.4 || d > 40) continue;
+    gaps.push(d);
+    var c = lrcCharN(lrcLines[a].s);
+    if(c >= 2 && d < 25) rates.push(d / c);          // 超长的那几句是间奏，不能拿它算语速
+  }
+  gaps.sort(function(x, y){ return x - y; });
+  rates.sort(function(x, y){ return x - y; });
+  var med = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 5;
+  var k = rates.length ? rates[Math.floor(rates.length / 2)] : 0.35;
+  _pace = { med: med, k: Math.max(0.12, Math.min(1.6, k)) };
+  return _pace;
+}
+function lrcFadeSpan(a, b){
+  var n = lrcLines.length;
+  var t0 = lrcLines[a] ? lrcLines[a].t : 0;
+  var end = (typeof b === "number" && b >= a) ? b : a;
+  var t1 = 0;
+  for(var q = end + 1; q < n; q++){
+    var t = lrcLines[q] ? lrcLines[q].t : 0;
+    if(t - t0 > 0.25){ t1 = t; break; }     // 同时间戳的并列行/续译都跳过
+  }
+  if(!t1) t1 = t0 + 4;
+  var p = lrcPace(), c = lrcCharN(lrcLines[a] ? lrcLines[a].s : "");
+  var cap = (c < 2) ? p.med * 1.2 : Math.max(1.4, c * p.k * 2.0);
+  return [t0, Math.max(0.3, Math.min(t1 - t0, cap))];
 }
 var lrcLines = [], lrcCur = -1, lrcFor = "", lrcY = 0;
 /* 统一的空态：一定要连位移一起清掉，否则会沿用上一首的 translateY 跑到屏幕外 */
@@ -7586,6 +8015,73 @@ function fetchLyricSmart(name){
     return get(t).then(function(d2){ return (d2 && d2.lrc) ? d2 : (d || { lrc: "" }); });
   });
 }
+/* ==jydrag== 歌词拖拽定位：跳转函数 + 拖拽状态 */
+var lrcDrag = { active:false, y0:0, base:0, moved:false, pid:null };
+function jyJumpToLyric(l){
+  if(!l) return;
+  var devT = l.t + ((boxOn() && !pcOn()) ? avOf() : 0);
+  if(pcOn() && audio && audio.src){ try{ audio.currentTime = l.t; }catch(e){} }
+  if(boxOn() && BOX_ONLINE){ boxSeek(devT); }
+  toast("已跳到 " + fmt(l.t));
+  gpPublish({ pos: devT, playing: playing }, true);
+}
+/* 拖拽时按 transform 位移反推屏幕中心是哪一句 */
+function jyLyricAtCenter(){
+  var body = $("lyr").querySelector(".lbody");
+  var box = $("lyrScroll");
+  if(!body || !box || !lrcLines.length) return null;
+  var centerY = body.clientHeight/2 - lrcY;   /* 内容坐标里的屏幕中心 */
+  var best = 0, bestD = 1e9;
+  for(var i=0;i<lrcLines.length && i<box.children.length;i++){
+    var c = box.children[i];
+    var d = Math.abs((c.offsetTop + c.offsetHeight/2) - centerY);
+    if(d < bestD){ bestD = d; best = i; }
+  }
+  return lrcLines[best];
+}
+function jyBindLyricDrag(){
+  var body = $("lyr").querySelector(".lbody");
+  if(!body || body._jyDragBound) return;
+  body._jyDragBound = true;
+  body.style.touchAction = "none";
+  body.addEventListener("pointerdown", function(e){
+    if(e.button !== 0 && e.pointerType === "mouse") return;
+    lrcDrag.active = true; lrcDrag.moved = false;
+    lrcDrag.y0 = e.clientY; lrcDrag.base = lrcY; lrcDrag.pid = e.pointerId;
+    try{ body.setPointerCapture(e.pointerId); }catch(err){}
+    $("lyrScroll").style.transition = "none";
+  });
+  body.addEventListener("pointermove", function(e){
+    if(!lrcDrag.active || e.pointerId !== lrcDrag.pid) return;
+    var dy = e.clientY - lrcDrag.y0;
+    if(Math.abs(dy) > 4) lrcDrag.moved = true;
+    var box = $("lyrScroll");
+    var maxUp = 0, maxDown = 0;
+    if(box.children.length){
+      var first = box.children[0], last = box.children[box.children.length-1];
+      var bh = body.clientHeight;
+      maxUp = Math.max(0, first.offsetTop + first.offsetHeight - bh/2);
+      maxDown = Math.max(0, bh/2 - (last.offsetTop + last.offsetHeight/2));
+    }
+    lrcY = Math.max(-maxUp, Math.min(maxDown, lrcDrag.base + dy));
+    box.style.transform = "translateY(" + lrcY + "px)";
+  });
+  function finish(e){
+    if(!lrcDrag.active || (e && e.pointerId !== lrcDrag.pid)) return;
+    lrcDrag.active = false;
+    try{ body.releasePointerCapture(lrcDrag.pid); }catch(err){}
+    var box = $("lyrScroll");
+    box.style.transition = "";
+    if(lrcDrag.moved){
+      var target = jyLyricAtCenter();
+      if(target) jyJumpToLyric(target);
+      else paintLyric(true);
+    }
+  }
+  body.addEventListener("pointerup", finish);
+  body.addEventListener("pointercancel", finish);
+}
+
 function buildLyricDom(){
   var box = $("lyrScroll");
   box.innerHTML = "";
@@ -7616,28 +8112,23 @@ function buildLyricDom(){
     var d = document.createElement("div");
     d.className = l.tr ? "lline tr" : "lline";
     var txt = String(l.s || "");
+    /* ==jyfade== 回到逐行：不拆字，整行用渐变按进度平滑变色 */
     d.textContent = txt;
     d.oncontextmenu = function(ev){
       if(ev) ev.preventDefault();      // 右键 = 标记这一行有问题
       openLrcReport(i);
     };
-    d.onclick = function(){
-      /* 显示轴只在「音箱单独出声」时压后了 AVLAG，跳转要换回设备时间。
-         电脑也出声时显示轴就是音频真实时间，再加一次 AVLAG 会把组播位置
-         推后 1.7 秒 —— 电脑随后被 gpDrift 拽过去，就变成「调完音画对不上」。 */
-      var devT = l.t + ((boxOn() && !pcOn()) ? avOf() : 0);
-      if(pcOn() && audio && audio.src){ try{ audio.currentTime = l.t; }catch(e){} }
-      if(boxOn() && BOX_ONLINE){
-        boxSeek(devT);                                  // v4.08：同上
-      }
-      toast("已跳到 " + fmt(l.t));
-      gpPublish({ pos: devT, playing: playing }, true);
+    d.onclick = function(ev){
+      /* ==jydrag== 拖拽松手已经跳过了，别再触发 click 跳一次 */
+      if(lrcDrag && lrcDrag.moved){ lrcDrag.moved = false; return; }
+      jyJumpToLyric(l);
     };
     box.appendChild(d);
   });
   box.style.transform = "translateY(0)";
   lrcY = 0;
   paintLyric(true);
+  jyBindLyricDrag();   /* ==jydrag== 绑定拖拽定位 */
 }
 function paintLyric(force){
   if(!lrcLines.length || scrubbing) return;
@@ -7656,6 +8147,15 @@ function paintLyric(force){
     var gi = a >= 0 ? lrcLines[a].gi : -1;
     for(var j=0;j<kids.length;j++){ if(j < lrcLines.length && kids[j]) kids[j].classList.toggle("cur", gi >= 0 && lrcLines[j].gi === gi); }
   }
+  /* ==jyfade== 整行按进度平滑渐变：本行t → 下一行t 之间线性推进，原文译文同一比例 */
+  if(a >= 0){
+    var offw = currentOffset();
+    var sp = lrcFadeSpan(rg[0], rg[1]);
+    var pct = Math.max(0, Math.min(100, (offw - sp[0]) / sp[1] * 100));
+    for(var rr=rg[0]; rr<=rg[1]; rr++){
+      if(kids[rr]) kids[rr].style.setProperty("--pct", pct.toFixed(1) + "%");
+    }
+  }
   var body = $("lyr").querySelector(".lbody");
   /* a < 0 是「还没唱到第一句」（前奏，或刚切完歌进度还在 0）。
      以前这里直接 return，位移就停在上一首滚到的地方不动了 ——
@@ -7667,6 +8167,7 @@ function paintLyric(force){
   var tail = rrg[1] >= 0 ? kids[rrg[1]] : null;
   var mid = (kids[ra].offsetTop + (tail ? tail.offsetTop + tail.offsetHeight : kids[ra].offsetTop + kids[ra].offsetHeight)) / 2;
   var y = body.clientHeight/2 - mid;
+  if(lrcDrag && lrcDrag.active) return;   /* ==jydrag== 拖拽中，不抢 transform */
   if(Math.abs(y - lrcY) > 0.5){
     lrcY = y;
     box.style.transform = "translateY(" + y + "px)";
@@ -7874,7 +8375,7 @@ function applyLrcAdj(baseLines, name){
        切歌回来再按基准算一遍偏移就叠两倍，行 key 也跟着漂，复位永远对不上。
        remote.html 早就是这个写法，pc.html 漏了。 */
     return { t: (d || goff) ? Math.max(0, bt + d + goff) : bt,
-             s: ln.s, gi: ln.gi, tr: ln.tr };
+             s: ln.s, gi: ln.gi, tr: ln.tr, words: ln.words };   /* ==jyestimate== 逐字数据必须跟着走 */
   });
 }
 function lrcAdjPush(name){
@@ -8699,6 +9200,106 @@ $("setNickSave").onclick = function(){
 };
 
 /* ---- ⑥ 关于 ---- */
+jyThemePickHook();   /* ==jytheme== 主题行点击接管 */
+/* ==jytheme== 六色主题 + 封面随动 */
+var JY_THEMES = {
+  original:{ name:"原版绿", q:"#31C27C", q2:"#2AAE6E", grad:"linear-gradient(135deg,#38CB86 0%,#26B571 100%)" },
+  starblue:{ name:"星蓝", q:"#4C8DFF", q2:"#3A76E0", grad:"linear-gradient(135deg,#5B9BFF 0%,#3570D8 100%)" },
+  teal:{ name:"青碧", q:"#12B8A6", q2:"#0D9A8B", grad:"linear-gradient(135deg,#1CC9B6 0%,#0A897C 100%)" },
+  forest:{ name:"森绿", q:"#3B9E52", q2:"#2E8342", grad:"linear-gradient(135deg,#4BAE63 0%,#28733A 100%)" },
+  rose:{ name:"玫瑰", q:"#E0558C", q2:"#C64176", grad:"linear-gradient(135deg,#EC6B9C 0%,#B93A6B 100%)" },
+  amber:{ name:"琥珀", q:"#D98A2B", q2:"#BD7420", grad:"linear-gradient(135deg,#E89B3C 0%,#AD6418 100%)" },
+  violet:{ name:"紫藤", q:"#8C6BE0", q2:"#7354C7", grad:"linear-gradient(135deg,#9B7CEC 0%,#6645BC 100%)" }
+};
+function jyApplyTheme(key){
+  var t = JY_THEMES[key] || JY_THEMES.original;
+  var r = document.documentElement;
+  r.style.setProperty("--q", t.q);
+  r.style.setProperty("--q2", t.q2);
+  r.style.setProperty("--grad", t.grad);
+  r.style.setProperty("--ok", t.q);
+  r.style.setProperty("--rose", t.q);
+  r.style.setProperty("--peach", t.q2);
+  try{ localStorage.setItem("jy_theme", key); }catch(e){}
+  var b = $("abRowTheme") && $("abRowTheme").querySelector("b");
+  if(b) b.textContent = t.name;
+}
+function jyThemePicker(){
+  var key = "jy_theme";
+  var cur = "original";
+  try{ cur = localStorage.getItem(key) || "original"; }catch(e){}
+  var html = '<div class="jytheme-pick">';
+  Object.keys(JY_THEMES).forEach(function(k){
+    html += '<button data-k="'+k+'" title="'+JY_THEMES[k].name+'" class="'+(k===cur?'on':'')+'" style="background:'+JY_THEMES[k].q+'"></button>';
+  });
+  html += '</div>';
+  /* 用现成 toast 风格的弹层：借 openLrcImp 的 modal 不好复用，自建轻量浮层 */
+  var old = $("jyThemeModal");
+  if(old) old.remove();
+  var m = document.createElement("div");
+  m.id = "jyThemeModal";
+  m.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9999;background:#fff;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.18);padding:18px 20px;min-width:270px";
+  m.innerHTML = '<div style="font-size:14px;font-weight:600;margin-bottom:6px">选择配色</div>' + html +
+    '<div style="font-size:11px;color:var(--sub);margin-top:8px">界面布局保持原样，只换主色</div>';
+  document.body.appendChild(m);
+  m.querySelectorAll("button").forEach(function(b){
+    b.onclick = function(){
+      jyApplyTheme(b.getAttribute("data-k"));
+      m.remove();
+      jyCoverTint();
+    };
+  });
+  setTimeout(function(){
+    document.addEventListener("pointerdown", function ev(e){
+      if(!m.contains(e.target)){ m.remove(); document.removeEventListener("pointerdown", ev); }
+    });
+  }, 0);
+}
+/* 封面随动：canvas 取当前封面主色，铺在歌词页背景 */
+function jyCoverTint(){
+  var lyr = $("lyr");
+  if(!lyr) return;
+  var bg = lyr.querySelector(".jycoverbg");
+  if(!bg){
+    bg = document.createElement("div");
+    bg.className = "jycoverbg";
+    lyr.insertBefore(bg, lyr.firstChild);
+  }
+  var cover = $("pCover");
+  var url = cover ? (cover.src || cover.style.backgroundImage || "") : "";
+  url = String(url).replace(/^url\(["']?|["']?\)$/g, "");
+  if(!url){ bg.style.background = ""; return; }
+  var img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = function(){
+    try{
+      var c = document.createElement("canvas");
+      c.width = c.height = 1;
+      var cx = c.getContext("2d");
+      cx.drawImage(img, 0, 0, 1, 1);
+      var d = cx.getImageData(0, 0, 1, 1).data;
+      bg.style.background = "linear-gradient(180deg, rgb("+d[0]+","+d[1]+","+d[2]+") 0%, transparent 100%)";
+    }catch(e){ bg.style.background = ""; }
+  };
+  img.onerror = function(){ bg.style.background = ""; };
+  img.src = url;
+}
+
+function jyThemeInit(){
+  var k = "original";
+  try{ k = localStorage.getItem("jy_theme") || "original"; }catch(e){}
+  jyApplyTheme(k);
+}
+function jyThemePickHook(){
+  /* 等 DOM 就绪后把「关于→主题」行的点击接到 picker；原行为是空 ok */
+  setTimeout(function(){
+    var row = $("abRowTheme");
+    if(!row) return;
+    row.style.cursor = "pointer";
+    row.onclick = function(){ jyThemePicker(); };
+  }, 100);
+}
+
 function abSet(rowId, valId, key, txt, ok){
   var row = $(rowId), b = $(valId);
   if(!row || !b) return;
@@ -8837,13 +9438,40 @@ $("sideFoot").textContent = "v" + PAGE_VER;
 function dlyrIpc(){
   try{ return window.require("electron").ipcRenderer; }catch(e){ return null; }
 }
+/* ==jyfade== 每帧推进当前行渐变的 --pct。
+   400ms 那拍（paintLyric）对渐变太粗：一行 4 秒只有 10 档，肉眼能看到台阶。
+   这里只做「读 currentOffset + 写一个 CSS 变量」，不打网络、不查布局，60fps 撑得住。 */
+function jyFadePct(){
+  if(!lrcLines.length || scrubbing) return;
+  var box = $("lyrScroll");
+  if(!box) return;
+  var kids = box.children;
+  if(!kids.length) return;
+  var offw = currentOffset();
+  var i = -1;
+  for(var k = 0; k < lrcLines.length; k++){ if(lrcLines[k].t <= offw + 0.1) i = k; else break; }
+  if(i < 0) return;
+  var rg = lrcGroupRange(i);
+  var a = rg[0];
+  if(a < 0) return;
+  /* ==jyfade== 换行零延迟：高亮以前只靠 400ms 那一拍换，最多晚 0.4 秒 ——
+     渐变已经翻到下一句了，字还没亮，听感就是「这句的开始不准」。
+     这里每帧都比一次，变了就立刻重画（paintLyric 不回调本函数，不会递归）。 */
+  if(a !== lrcCur) paintLyric(true);
+  var sp = lrcFadeSpan(rg[0], rg[1]);
+  var pct = Math.max(0, Math.min(100, (offw - sp[0]) / sp[1] * 100));
+  var v = pct.toFixed(1) + "%";
+  for(var rr = rg[0]; rr <= rg[1]; rr++){ if(kids[rr]) kids[rr].style.setProperty("--pct", v); }
+}
+(function jyFadeLoop(){ requestAnimationFrame(jyFadeLoop); jyFadePct(); })();
+
 var _dipc = hasElectron() ? dlyrIpc() : null;
 var dlyrOn = false, dlyrLast = "";
 function dlyrPush(force){
   if(!_dipc) return;                    // 窗口在不在由主进程管：它没开就自己忽略，这里不再拿 dlyrOn 挡
   if(scrubbing) return;                 // 拖进度条时保持上一句不动，别闪空
   if(instrOf()){ dlyrClear(); return; } // 纯音乐：桌面歌词小窗不显示任何词
-  var l1 = "", l2 = "";
+  var l1 = "", l2 = "", pct = 0, span = 0;
   /* 只认「当前这首歌」的词。以前不看 lrcFor：音箱那一路换歌时页面没重载歌词，
      lrcLines 还挂着上一首 —— 桌面歌词就一直念上一首（纯音乐时最刺眼，一句词都没有却还在唱）。 */
   if(lrcLines.length && lrcFor === curName && !scrubbing){
@@ -8854,14 +9482,21 @@ function dlyrPush(force){
     if(rg[0] >= 0){
       l1 = String(lrcLines[rg[0]].s || "");
       if(rg[1] > rg[0] && lrcLines[rg[1]].tr) l2 = String(lrcLines[rg[1]].s || "");
+      /* ==jyfade== 给桌面歌词小窗的渐变基准：这句唱多久 + 现在唱到百分之几。
+         小窗拿 span 自己每帧往前推，本函数 400ms 一拍只负责对时，所以不会一顿一顿。 */
+      /* 与小窗同一套口径：span 走 lrcFadeSpan（间奏截断），
+         否则桌面歌词会照 20 秒的间隔慢慢爬，字都唱完了还在变。 */
+      var sp2 = lrcFadeSpan(rg[0], rg[1]);
+      span = sp2[1];
+      pct = Math.max(0, Math.min(100, (off - sp2[0]) / sp2[1] * 100));
     }
   }
   /* playing 也要进 key：只比歌词的话，暂停/续播这条永远发不出去，
-     小窗该变暗的时候不变、该亮回来的时候不亮（「有时候不动」有一半是这个）。 */
+     小窗该变暗的时候不变、该亮回来的时候不亮（「有时候不动」有一半是这个）。
+     注意：即使 key 没变也要照发 —— 小窗靠这一拍对时，漏发就会越走越偏。 */
   var key = l1 + "|" + l2 + "|" + (playing ? 1 : 0);
-  if(!force && key === dlyrLast) return;
   dlyrLast = key;
-  try{ _dipc.send("dlyr-line", { l1: l1, l2: l2, playing: !!playing }); }catch(e){}
+  try{ _dipc.send("dlyr-line", { l1: l1, l2: l2, playing: !!playing, pct: pct, span: span }); }catch(e){}
 }
 /* 换歌立刻把上一首的词从小窗抹掉，不用等下一拍 */
 function dlyrClear(force){
@@ -10550,6 +11185,8 @@ setInterval(ensurePcDelay, 5000);
 setInterval(gpSyncClock, 60000);
 poll();
 setInterval(poll, 1600);
+/* ==jyslstatus-del== 2026-12-01：回退旧引擎后 songloft 已停，这段每 2 秒
+   打 /api/songloft_status 必失败，一并撤掉。 */
 setInterval(function(){
   /* 歌词不跟着 timeupdate 走：电脑出声时靠 audio 事件，不出声时靠这里，
      两边都只覆盖一种情况 —— 任一边卡住（缓冲、暂停、切设备）歌词就冻住。
@@ -10562,6 +11199,7 @@ setInterval(function(){
   if(pcOn()) return;
   if(playing && !scrubbing) renderProgress();
 }, 400);
+jyThemeInit();    /* ==jytheme== 主题初始化（放最后：JY_THEMES 已就绪） */
 })();
 </script>
 </body>

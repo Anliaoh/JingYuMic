@@ -731,6 +731,12 @@
     font-size:22px;font-weight:750;color:var(--strong);opacity:1;
     transform:scale(1.02);
     text-shadow:0 0 26px rgba(255,95,122,.5),0 2px 18px rgba(0,0,0,.35);
+    /* ==jyfade== 整行按进度平滑渐变：已唱→未唱，--pct 由 jyFadeTick 每帧写。
+       background-clip:text 把渐变裁进字形，所以必须关掉 text-shadow
+       （透明填充 + 阴影只剩一圈描边）。 */
+    background-image:linear-gradient(90deg,var(--strong) 0%,var(--strong) var(--pct,0%),rgba(255,255,255,.30) var(--pct,0%),rgba(255,255,255,.30) 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+    text-shadow:none;
   }
   /* 双语歌词的翻译行：比原文小一号、更淡；跟随原文一起高亮 */
   .lyric .lline.tr{
@@ -739,7 +745,9 @@
   }
   .lyric .lline.tr.cur{
     font-size:15px;font-weight:600;color:var(--strong);opacity:.88;
-    transform:none;text-shadow:0 0 16px rgba(255,95,122,.35);
+    transform:none;text-shadow:none;
+    background-image:linear-gradient(90deg,var(--strong) 0%,var(--strong) var(--pct,0%),rgba(255,255,255,.28) var(--pct,0%),rgba(255,255,255,.28) 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
   }
   .lyric .lempty{display:grid;place-items:center;height:100%;color:var(--dim);font-size:13px;text-align:center;line-height:1.9}
   /* 无歌词时清掉上一首的位移，否则空提示会被顶出可视区 */
@@ -1205,9 +1213,13 @@
   body.light .lyric::before{opacity:.15}
   body.light .lyric .lhead .ln{color:var(--txt)}
   body.light .lyric .lline{color:#7A8798}
-  body.light .lyric .lline.cur{color:#101A2B;text-shadow:0 0 24px rgba(255,95,122,.35)}
+  body.light .lyric .lline.cur{color:#101A2B;text-shadow:none;
+    background-image:linear-gradient(90deg,#101A2B 0%,#101A2B var(--pct,0%),rgba(16,24,40,.30) var(--pct,0%),rgba(16,24,40,.30) 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
   body.light .lyric .lline.tr{color:#93A0B2}
-  body.light .lyric .lline.tr.cur{color:#1B2A3D;text-shadow:none}
+  body.light .lyric .lline.tr.cur{color:#1B2A3D;text-shadow:none;
+    background-image:linear-gradient(90deg,#1B2A3D 0%,#1B2A3D var(--pct,0%),rgba(27,42,61,.28) var(--pct,0%),rgba(27,42,61,.28) 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
   body.light .modebtn,body.light .volwrap .vico,body.light .ctrl{color:#4E5C74}
   body.light .row:active{background:rgba(16,24,40,.05)}
   body.light .glow{opacity:.30}
@@ -1986,6 +1998,8 @@ body.pad .settwocol{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-it
   body.pad .lyric .lline:hover{color:rgba(31,35,41,.62)}
   body.pad .lyric .lline.cur{
     font-size:18.5px;font-weight:750;color:#31C27C;text-shadow:none;transform:none;
+    background-image:linear-gradient(90deg,#31C27C 0%,#31C27C var(--pct,0%),rgba(31,35,41,.30) var(--pct,0%),rgba(31,35,41,.30) 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
   }
   /* pad 版双语：翻译行原文下面紧贴一行小的，一起变绿 */
   body.pad .lyric .lline.tr{
@@ -1994,6 +2008,8 @@ body.pad .settwocol{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-it
   }
   body.pad .lyric .lline.tr.cur{
     font-size:14.5px;font-weight:650;color:#31C27C;opacity:1;
+    background-image:linear-gradient(90deg,#31C27C 0%,#31C27C var(--pct,0%),rgba(31,35,41,.28) var(--pct,0%),rgba(31,35,41,.28) 100%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
   }
   body.pad .lyric .lfoot{
     padding:2px 0 12px;font-size:10.5px;color:#B4BAC2;letter-spacing:1.2px;text-align:center;
@@ -2674,7 +2690,7 @@ body.pad .settwocol{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-it
         <div class="setcard">
           <div class="setcard-t">服务器地址（一行一个，第一个优先）</div>
           <div class="setcard-s">在家填局域网 IP；在外填 Tailscale 的 100.x 地址或隧道域名（https 也支持）。连不上会自动换下一个。</div>
-          <textarea id="addrBox" spellcheck="false" placeholder="192.168.1.102&#10;100.64.0.1:58090" style="margin-top:10px"></textarea>
+          <textarea id="addrBox" spellcheck="false" placeholder="192.168.1.100&#10;100.64.0.10:58090" style="margin-top:10px"></textarea>
           <div class="lbl" id="curAddr">当前：&#8212;</div>
           <button class="abtn" id="addrSave">保存并重连</button>
         </div>
@@ -5958,6 +5974,22 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
       var frac = m[3] ? parseInt((m[3] + "00").slice(0,3), 10) / 1000 : 0;
       var t = parseInt(m[1],10)*60 + parseInt(m[2],10) + frac;
       var s = (m[4] || "").trim();
+      /* ==jyword== 逐字歌词的标签必须先剥掉。
+         中文歌的歌词源（洛雪 / 源D / 源B）越来越多是逐字格式，正文长这样：
+             [00:17.60]<0,301>远<301,288>方<589,508>煽<1097,581>风
+         尖括号里是「相对行首的毫秒偏移, 持续时长」；A2 扩展还有 <mm:ss.xx> 绝对时间戳
+         和 [[mm:ss.xx]] 双括号写法。App 端的 parseLrc 只认行首 [mm:ss]，这几个标签
+         一个都不认，于是整行带着标签原样进 lrcLines，最后 renderLrc 用
+         `d.textContent = l.s` 直接写进 DOM —— 屏幕上就是 `<0,301>远<301,288>方…`。
+         2026-12-02 抽样 30 首验证：带标签的 9 首里 8 首是中文歌（芒种 305 个、
+         南山南 371 个、晴空 414 个），日文/英文歌基本是 0 个 —— 对得上用户报的
+         「主要是中文歌有问题」。PC 端不露馅是因为它有 ==jykaraoke== 用 words 渲染。
+         这里只剥标签、保住行级时间戳，滚动/高亮/渐变逻辑一个字不动；
+         真要逐字上色得另做一套（PC 那套 words 管线），不在本次范围。 */
+      s = s.replace(/<-?\d{1,6},\d{1,6}>/g, "")                    /* <偏移,时长> 毫秒 */
+           .replace(/<\d{1,2}:\d{1,2}(?:[.:]\d{1,3})?>/g, "")      /* <mm:ss.xx> 绝对 */
+           .replace(/\[\[\d{1,2}:\d{1,2}(?:[.:]\d{1,3})?\]\]/g, "")/* [[mm:ss.xx]] 绝对 */
+           .trim();
       /* 一行挂多个时间戳（[00:10][01:20]副歌）时展开成多条；
          顺带丢掉 [by:…] [ti:…] 这类元信息括号，别当歌词显示 */
       var times = [t], mm;
@@ -6177,6 +6209,56 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
     while(b < n-1 && lrcLines[b+1].gi === gi) b++;
     return [a, b];
   }
+  /* ==jyfade== 本组走完要多久：取「下一组首行」的 t，跳过同组里的译文行。
+     以前直接取 a+1 —— 双语歌 a+1 就是译文（时间戳几乎等于本行），span 被 max(0.3)
+     兜成 0.3 秒，渐变看着是「啪一下满格」，等于没有平缓变色。 */
+  /* ==jyfade== 一句「正常该唱多久」：LRC 只有起始时间，「结束」得靠下一行起点推。
+     间奏一长，上一句就被拖进整段伴奏里（18.6% 的句子间隔 > 本曲中位 1.6 倍，
+     最长 53 秒 —— 那就是「没词的伴奏部分也算进去了」）。
+     判据不能只看间隔：长句本来就该久。按**字数 × 本曲语速**算期望时长，
+     间隔明显超过期望才截断，慢歌/长句不误伤。 */
+  function lrcCharN(s){
+    s = String(s || "");
+    var m = s.match(/[0-9A-Za-z\u00C0-\u024F\u3040-\u30FF\uAC00-\uD7AF\u4E00-\u9FFF]/g);
+    return m ? m.length : 0;
+  }
+  var _pace = null, _paceFor = null;
+  function lrcPace(){
+    if(_paceFor === lrcLines && _pace) return _pace;
+    _paceFor = lrcLines;
+    var n = lrcLines.length, starts = [], gaps = [], rates = [];
+    for(var i = 0; i < n; i++){
+      if(i === 0 || (lrcLines[i].gi !== lrcLines[i-1].gi)) starts.push(i);   // 每组只算首行
+    }
+    for(var j = 0; j < starts.length - 1; j++){
+      var a = starts[j], t0 = lrcLines[a].t || 0, t1 = lrcLines[starts[j+1]].t || 0;
+      var d = t1 - t0;
+      if(d <= 0.4 || d > 40) continue;
+      gaps.push(d);
+      var c = lrcCharN(lrcLines[a].s);
+      if(c >= 2 && d < 25) rates.push(d / c);
+    }
+    gaps.sort(function(x, y){ return x - y; });
+    rates.sort(function(x, y){ return x - y; });
+    var med = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 5;
+    var k = rates.length ? rates[Math.floor(rates.length / 2)] : 0.35;
+    _pace = { med: med, k: Math.max(0.12, Math.min(1.6, k)) };
+    return _pace;
+  }
+  function lrcFadeSpan(a, b){
+    var n = lrcLines.length;
+    var t0 = lrcLines[a] ? lrcLines[a].t : 0;
+    var end = (typeof b === "number" && b >= a) ? b : a;
+    var t1 = 0;
+    for(var q = end + 1; q < n; q++){
+      var t = lrcLines[q] ? lrcLines[q].t : 0;
+      if(t - t0 > 0.25){ t1 = t; break; }     // 同时间戳的并列行/续译都跳过
+    }
+    if(!t1) t1 = t0 + 4;
+    var p = lrcPace(), c = lrcCharN(lrcLines[a] ? lrcLines[a].s : "");
+    var cap = (c < 2) ? p.med * 1.2 : Math.max(1.4, c * p.k * 2.0);
+    return [t0, Math.max(0.3, Math.min(t1 - t0, cap))];
+  }
 
   /* 统一的空态：连位移一起清掉，否则空提示会沿用上一首的 translateY 跑到屏幕外 */
   function lyrEmpty(msg){
@@ -6329,6 +6411,35 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
     lrcY = 0;
   }
 
+  /* ==jyfade== 每帧推进当前行的渐变进度：本行 t → 下一行 t 线性推进。
+     currentOffset() 是纯算术（不打网络、不查 DOM），60fps 跑得起；
+     只在歌词面板开着、有词、没在拖进度条时干活。原文与译文同一比例。 */
+  var jyFadeGroup = null;
+  function applyFadePct(){
+    var rg = jyFadeGroup;
+    if(!rg || rg[0] < 0) return;
+    var box = $("lscroll");
+    if(!box) return;
+    var kids = box.children;
+    var a = rg[0];
+    var offw = currentOffset();
+    /* ==jyfade== 换行零延迟：高亮以前只靠 300/400ms 那一拍换，最多晚 0.4 秒 ——
+       渐变翻到下一句了字还没亮，听感就是「这句的开始不准」。 */
+    if(a !== lrcCur) paintLyric(true);
+    var sp = lrcFadeSpan(rg[0], rg[1]);
+    var pct = Math.max(0, Math.min(100, (offw - sp[0]) / sp[1] * 100));
+    var v = pct.toFixed(1) + "%";
+    for(var rr=rg[0]; rr<=rg[1]; rr++){
+      if(kids[rr]) kids[rr].style.setProperty("--pct", v);
+    }
+  }
+  function jyFadeTick(){
+    requestAnimationFrame(jyFadeTick);      // 窗口隐藏时 rAF 自己停，回来自己续，不用管
+    if(!lyricOn || !lrcLines.length || scrub) return;
+    applyFadePct();
+  }
+  requestAnimationFrame(jyFadeTick);
+
   function paintLyric(force){
     if(!lrcLines.length || scrub) return;
     var off = currentOffset();
@@ -6350,6 +6461,10 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
         if(j < lrcLines.length && kids[j]) kids[j].classList.toggle("cur", gi >= 0 && lrcLines[j].gi === gi);
       }
     }
+    /* ==jyfade== 记住当前这一组，交给 jyFadeTick 每帧推进 --pct。
+       300ms 的 smoothTimer 对渐变太粗（一行 4 秒只有 13 档，肉眼能看出台阶）。 */
+    jyFadeGroup = rg;
+    applyFadePct();
     var wrap = $("lyric").querySelector(".lwrap");
     /* a < 0：还没唱到第一句（前奏 / 刚切完歌）。以前直接 return，
        位移就沿用上一首滚到的位置 —— 切歌后歌词停在中间就是这么来的。
@@ -7230,6 +7345,82 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
     tagChipsPainted = true;
   }
 
+  /* ==jyrecsnap== v4.71：发现页「提前缓存」。
+     以前每次切到发现都是「占位符 → 清空 → 重建 30 张卡」，冷 key 还要等
+     服务端真算一遍（实测 3~14 秒，界面一直「正在生成推荐…」）。
+     现在三层：
+       ① 同一口径（同一组标签）已经画好 → DOM 一个字都不动，直接返回；
+       ② 跨会话用 localStorage 里**今天的**快照先画出来，0 网络；
+       ③ 后台静默更新快照，只有内容真变了、且用户没往下滚，才重绘。 */
+  var REC_SNAP = null;        // { d:"YYYYMMDD", k:口径, t:时间, v:推荐 JSON }
+  var REC_SESS = "";          // 当前屏幕上这份对应的口径
+  var REC_SIG = "";           // 当前屏幕内容的指纹（判断值不值得重绘）
+  var recRefreshT = 0;
+  function recDay(){
+    var n = new Date();
+    return n.getFullYear() + ("0" + (n.getMonth() + 1)).slice(-2) + ("0" + n.getDate()).slice(-2);
+  }
+  function recTagKey(){
+    return recTags.length ? ("pick:" + recTags.slice().sort().join(",")) : "auto";
+  }
+  function recSig(d){
+    var a = [].concat((d && d.online) || [], (d && d.local) || []);
+    return a.slice(0, 5).map(function(x){
+      return (x && (x.id || x.name)) || "";
+    }).join("|") + "#" + a.length;
+  }
+  function recSnapGet(k){
+    try{
+      var o = REC_SNAP || JSON.parse(localStorage.getItem("jy_rec_snap") || "null");
+      /* 只认今天的、同口径的。昨天的快照顶上来，用户会以为推荐没换。 */
+      if(o && o.d === recDay() && o.k === k && o.v) return o;
+    }catch(e){}
+    return null;
+  }
+  function recSnapPut(k, v){
+    try{
+      REC_SNAP = { d: recDay(), k: k, t: Date.now(), v: v };
+      localStorage.setItem("jy_rec_snap", JSON.stringify(REC_SNAP));
+    }catch(e){}
+  }
+  function recQuery(){
+    var q = "/api/recommend?limit=10";
+    /* v4.00：tagmode 必须**显式**带。
+       服务端在没收到 tagmode 时会回退到它自己保存的 _jy["tags"]，于是用户把标签
+       一个个点掉之后，推荐仍然是过滤态 —— 用户说的「取消选择没恢复当天默认」
+       就是这个。两次请求的语义要分清楚：
+         · 有选中 → tagmode=pick&tags=a,b   （按选中的过滤）
+         · 一个都没选 → tagmode=auto        （走服务端「当天默认槽」，8ms 级秒回）
+       注意 saveRecTags() 里的 POST /api/tags 照旧保留（持久化，别处还在用），
+       但**推荐请求不再依赖它**。 */
+    if(recTags.length) q += "&tagmode=pick&tags=" + encodeURIComponent(recTags.join(","));
+    else q += "&tagmode=auto";
+    // 红心只存在本机 localStorage，服务端看不到，带上一起算口味（用 | 分隔：歌名里逗号太多）
+    if(LIKES.length) q += "&likes=" + encodeURIComponent(LIKES.slice(0, 60).join("|"));
+    return q;
+  }
+  /* 后台静默刷新：拿到新数据只更新快照；内容变了才重绘（还要用户没在往下翻）。 */
+  function recSnapRefresh(k, delay){
+    clearTimeout(recRefreshT);
+    recRefreshT = setTimeout(function(){
+      if(REC_SESS !== k || recKeepM) return;           // 已经切走 / 正在看歌单详情
+      fetch(MM + recQuery())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          if(!d || (!d.online && !d.local)) return;
+          recSnapPut(k, d);
+          if(REC_SESS !== k || recKeepM) return;
+          /* 服务端也还是旧结果（stale=true）时别重绘：那份内容跟屏幕上一样，
+             而且它自己正在后台算，等下一轮就行。 */
+          if(d.stale) return;
+          var wrap = $("recWrap");
+          if(!wrap || wrap.scrollTop > 40) return;     // 用户已经在看下面的，别动
+          if(recSig(d) === REC_SIG) return;
+          renderRecommend(d);
+        })
+        .catch(function(){});
+    }, delay || 5000);
+  }
   function loadRecommend(){
     // 本机没选过标签时，先问服务端要一份（换设备场景）
     if(!recTags.length && !tagChipsPainted){
@@ -7248,25 +7439,36 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
     }
     if(!tagChipsPainted) renderTagChips();
     var wrap = $("recWrap");
+    var _pr0 = $("paneRec");
+    var inDetail = !!(_pr0 && _pr0.classList.contains("thvmode"));
+    var tk = recTagKey();
+    /* ① 同一口径已经画好 —— 反复切回发现页不该再重建一遍。
+       （主题歌单详情开着的时候不算：那份得先拆掉） */
+    if(!inDetail && REC_SESS === tk && wrap.firstChild && recList.length){
+      recSnapRefresh(tk, 8000);
+      return;
+    }
     recKeepM = null;                          // 重新生成：歌单详情留下的旧节点丢掉
-    var _pr0 = $("paneRec"); if(_pr0) _pr0.classList.remove("thvmode");
+    if(_pr0) _pr0.classList.remove("thvmode");
+    /* ② 今天已经有快照：先画出来。用户点下去就有卡片，不再对着占位符等。 */
+    var snap = recSnapGet(tk);
+    if(snap){
+      renderRecommend(snap.v);
+      REC_SESS = tk;
+      recSnapRefresh(tk, 4000);
+      return;
+    }
     wrap.innerHTML = '<div class="empty">正在生成推荐…</div>';
-    var q = "/api/recommend?limit=10";
-    /* v4.00：tagmode 必须**显式**带。
-       服务端在没收到 tagmode 时会回退到它自己保存的 _jy["tags"]，于是用户把标签
-       一个个点掉之后，推荐仍然是过滤态 —— 用户说的「取消选择没恢复当天默认」
-       就是这个。两次请求的语义要分清楚：
-         · 有选中 → tagmode=pick&tags=a,b   （按选中的过滤）
-         · 一个都没选 → tagmode=auto        （走服务端「当天默认槽」，8ms 级秒回）
-       注意 saveRecTags() 里的 POST /api/tags 照旧保留（持久化，别处还在用），
-       但**推荐请求不再依赖它**。 */
-    if(recTags.length) q += "&tagmode=pick&tags=" + encodeURIComponent(recTags.join(","));
-    else q += "&tagmode=auto";
-    // 红心只存在本机 localStorage，服务端看不到，带上一起算口味（用 | 分隔：歌名里逗号太多）
-    if(LIKES.length) q += "&likes=" + encodeURIComponent(LIKES.slice(0, 60).join("|"));
-    fetch(MM + q)
-      .then(function(r){ return r.json(); })
-      .then(function(d){ renderRecommend(d); })
+    /* 预热可能已经在飞（见 jyWarmRec）：recFetchAll 会把那次请求复用过来，
+       不再多发一个 —— 冷 key 时这一下能省掉整整一次 6~14 秒的等待。 */
+    recFetchAll()
+      .then(function(d){
+        renderRecommend(d);
+        REC_SESS = tk;
+        if(!d.stale) recSnapPut(tk, d);
+        /* 服务端给的是顶替用的旧结果：它正在后台重算，过几秒自己来取新的 */
+        if(d.stale) recSnapRefresh(tk, 6000);
+      })
       .catch(function(e){
         wrap.innerHTML = emptyHtml("推荐加载失败", (e && e.message) || "检查 MusicMate 服务", "star");
       });
@@ -7274,6 +7476,7 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
 
   function renderRecommend(d){
     var wrap = $("recWrap");
+    REC_SIG = recSig(d);              // 记下这一屏的指纹，后台刷新时判断要不要重绘
     wrap.innerHTML = "";
     var onl = (d && d.online) || [];
     var loc = (d && d.local) || [];
@@ -7654,13 +7857,17 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
     // 服务端给的是相对路径（/api/online_cover?id=…、/api/cover?name=…），
     // 这里拼上自己的 host。别让服务端拼绝对地址——推荐结果按天缓存，写死 IP 换网段就废
     if(cover && cover.charAt(0) === "/") cover = MM + cover;
+    /* 本服务这两个封面接口才加 w=200（走缩略图缓存）；外站直链加了反而可能 404 */
+    if(cover && /\/(api\/cover|api\/online_cover)\?/i.test(cover)) cover = jyThumbUrl(cover);
     var cov = document.createElement("div");
     cov.className = "recmi-cover";
     if(cover && /^https?:/i.test(cover)){
-      var img = document.createElement("img");
-      img.src = cover; img.alt = ""; img.loading = "lazy";
-      img.onerror = function(){ cov.textContent = "♪"; };
-      cov.appendChild(img);
+      jyLazy(cov, function(){
+        var img = document.createElement("img");
+        img.src = cover; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+        img.onerror = function(){ cov.textContent = "♪"; };
+        cov.appendChild(img);
+      });
     } else { cov.textContent = "♪"; }
     card.appendChild(cov);
     var info = document.createElement("div");
@@ -7825,15 +8032,99 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
      现在直接把 #recWrap 的内容整体换掉（连上面那排标签条一起藏起来），
      返回时把原节点按原顺序放回去，不重新请求推荐接口。 */
   var recKeepM = null;      // { nodes:[…], top:滚动位置 }
+  /* ==jythumb== 卡片封面统一要 200px 缩略图（原图 1000px≈150KB，一屏几十张拖垮平板） */
+  function jyThumbUrl(u){
+    u = String(u || "");
+    if(!u) return u;
+    if(/[?&]big=1/.test(u)) return u;
+    if(/[?&]w=\d+/.test(u)) return u;          // 服务端列表里已经带了，别叠成 &w=200&w=200
+    return u + (u.indexOf("?") >= 0 ? "&" : "?") + "w=200";
+  }
+  /* ==jyprefetch== 发现页的封面提前进浏览器缓存：点进去才拉的话，十几张图要现等
+     （源站封面原来是原图，一张 27~155 KB）。启动 2.5 秒后静默拉一次推荐，
+     封面按 80ms 错峰预热，只预热前 14 张 —— 再多会挤掉语音/播放的带宽。 */
+  /* ==jyrecpend== v4.72：预热与「点开发现」共用**同一个请求**。
+     以前预热自己发一次、点开又发一次；点得快的时候（预热还没回来）用户
+     要等的是第二个请求 —— 遇上冷 key 就是 6~14 秒，白等一次。 */
+  var REC_PEND = null;          // { q: 完整请求串, p: promise }
+  function recFetchAll(){
+    /* 键用**完整 URL**（含 likes/tags），不能用口径 —— 红心一变内容就变，
+       拿口径当键会把旧请求的结果当成新的。 */
+    var q = recQuery();
+    if(REC_PEND && REC_PEND.q === q) return REC_PEND.p;
+    var p = fetch(MM + q).then(function(r){ return r.json(); });
+    REC_PEND = { q: q, p: p };
+    /* 落定就清掉（成功失败都清），否则后面每次进来都拿到这份旧 promise */
+    var clear = function(){ if(REC_PEND && REC_PEND.p === p) REC_PEND = null; };
+    p.then(clear, clear);
+    return p;
+  }
+  function jyWarmRec(){
+    if(window.__jyWarmRun) return;
+    window.__jyWarmRun = 1;
+    var tk = recTagKey();
+    recFetchAll().then(function(d){
+      /* v4.71：这份 JSON 以前**只是拿来算封面地址，抓完就扔**，等于白请求一次。
+         现在顺手落成今天的快照 —— 冷启动后第一次点发现页也能立刻有卡片。 */
+      if(d && !d.stale && ((d.online && d.online.length) || (d.local && d.local.length)))
+        recSnapPut(tk, d);
+      /* 发现页首屏 = 单曲卡 + 主题歌单卡（歌单卡用第一首歌的封面）。 */
+      var ss = [].concat((d && d.online) || [], (d && d.local) || []);
+      ((d && d.playlists) || []).forEach(function(p){ var s0 = (p.songs || [])[0]; if(s0) ss.push(s0); });
+      ss.slice(0, 30).forEach(function(s, i){
+        var u = s && s.cover;
+        if(!u) return;
+        if(u.charAt(0) === "/") u = MM + u;
+        if(/\/(api\/cover|api\/online_cover)\?/i.test(u)) u = jyThumbUrl(u);
+        setTimeout(function(){ try{ var im = new Image(); im.decoding = "async"; im.src = u; }catch(e){} }, 60 * i);
+      });
+    }).catch(function(){});
+  }
+  /* v4.72：预热不再死等 2.5 秒 —— 页面 load 完（首屏列表/封面已经发出去）就开跑，
+     只留 250ms 让首屏先占带宽。load 迟迟不来（图多/慢网）也有 4 秒兜底。
+     实测把「当天第一次启动 → 点开发现」的空窗从 2.5s 压到 0.3s 量级。 */
+  (function(){
+    var kicked = 0;
+    function kick(){
+      if(kicked) return; kicked = 1;
+      setTimeout(jyWarmRec, 250);
+    }
+    if(document.readyState === "complete") kick();
+    else window.addEventListener("load", kick, { once: true });
+    setTimeout(kick, 4000);
+  })();
+  /* ==jylazy== 进视口才发请求：平板列表也能到几百行，一起塞进去会互相排队。 */
+  var _jyIO = null;
+  function jyLazy(el, fn){
+    if(!el) return;
+    if(typeof IntersectionObserver === "undefined"){ fn(); return; }
+    el.__jylazy = fn;
+    if(!_jyIO){
+      _jyIO = new IntersectionObserver(function(es){
+        for(var i = 0; i < es.length; i++){
+          var e = es[i];
+          if(!e.isIntersecting) continue;
+          _jyIO.unobserve(e.target);
+          var f = e.target.__jylazy;
+          e.target.__jylazy = null;
+          if(f){ try{ f(); }catch(err){} }
+        }
+      }, { root: null, rootMargin: "420px 0px" });
+    }
+    _jyIO.observe(el);
+  }
   function themeThumb(el, s){
     var out = [], push = function(u){ if(u && out.indexOf(u) < 0 && out.length < 4) out.push(u); };
-    if(s && s.cover) push(String(s.cover).indexOf("http") === 0 ? s.cover : MM + s.cover);
+    /* s.cover 可能是 bool（旧服务端）——那个拼出来是 http://…:58091true，白 404 一次 */
+    if(s && typeof s.cover === "string" && s.cover)
+      push(jyThumbUrl(s.cover.indexOf("http") === 0 ? s.cover : MM + s.cover));
     if(s && s.online && s.id && /^(\d+|wy:)/i.test(String(s.id)))
-      push(MM + "/api/online_cover?id=" + encodeURIComponent(s.id));
-    if(s && s.name) push(MM + "/api/cover?name=" + encodeURIComponent(s.name));
+      push(MM + "/api/online_cover?w=200&id=" + encodeURIComponent(s.id));
+    if(s && s.name) push(MM + "/api/cover?name=" + encodeURIComponent(s.name) + "&w=200");
     if(!out.length) return;
     var img = document.createElement("img"), k = 0;
     img.alt = "";
+    img.loading = "lazy"; img.decoding = "async";
     img.onerror = function(){
       k++;
       if(k < out.length) img.src = out[k];
@@ -7940,11 +8231,11 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
     for(i = 0; i < ss.length && out.length < 3; i++){        // ② 在线歌（源A纯数字 id）
       s = ss[i];
       if(s && s.online && s.id && /^(\d+|wy:)/i.test(String(s.id)))
-        add(MM + "/api/online_cover?id=" + encodeURIComponent(s.id));
+        add(MM + "/api/online_cover?w=200&id=" + encodeURIComponent(s.id));
     }
     for(i = 0; i < ss.length && out.length < 6; i++){        // ③ 本地歌（读缓存，无网络开销）
       s = ss[i];
-      if(s && !s.online && s.name) add(MM + "/api/cover?name=" + encodeURIComponent(s.name));
+      if(s && !s.online && s.name) add(MM + "/api/cover?name=" + encodeURIComponent(s.name) + "&w=200");
     }
     /* ④ 一首封面都没有（歌单里的歌全没图、或者干脆是空的）：按歌单名字找一张。
        用户原话「不一定是歌曲封面」—— 有关键词图就用关键词图，别留色块+首字。 */
@@ -8245,7 +8536,23 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
            ref 就会在 ref.dur === 0 的情况下进来 —— 那时本行是**唯一**挡住
            「每秒把已知总长抹成 0」的东西，是承重墙，不是装饰。 */
         var _np = ref.pos || 0;
-        if(_np > 0.2 && !awaitStart){ baseOffset = _np; baseTs = Date.now(); }   // 流播软死（设备位置为0）保留本地时钟，进度继续走
+        /* ==jynojit== 稳态重锚不许把时间轴往回拉。
+           设备/上游报的 pos 是逐拍采样（1.6s 一次），而且本身比真实出声慢 1~2 秒。
+           以前这里是无条件 baseOffset = _np —— 等于每拍把轴往回拽一点；只要这个
+           回退量正好跨过某句歌词的时间戳，高亮就会「退回去再回来」。
+           2026-12-02 实测（App WebView 逐帧采样，被试 身骑白马 / 栞）：设备 pos 停在
+           223.73 的那一拍，高亮出现 #97 → #95 → #97 连翻两次；用户的原话是
+           「这首歌的歌词怎么来回跳」「开始唱词了没变色」。
+           现在只在「明显对不上」时才重锚：
+             · 设备比本端轴快 0.35s 以上 → 认（追上去）
+             · 设备比本端轴慢 2.5s 以上 → 认（真卡了 / 真被拖回去了）
+             · 中间这 2.85s 的抖动区间 → 保持本地外推，一个字都不动
+           真拖动跳转走 doSeek() 的 gSeekHold，压根不经过这里，不受影响；
+           下面 >8s 那条彻底纠偏（JY-box-only）也还在。 */
+        var _npEst = rawOffset();
+        if(_np > 0.2 && !awaitStart && (_np - _npEst > 0.35 || _npEst - _np > 2.5)){
+          baseOffset = _np; baseTs = Date.now();   // 流播软死（设备位置为0）保留本地时钟，进度继续走
+        }
         /* 冻结期绝不采 ref.dur —— 那是上一首的总长（R6 转码期间 duration 也要等命令
            下发后才更新）。用本端已知的这首的时长兜住。 */
         baseDur = awaitStart ? (durCache[curName] || lrcDur[curName] || baseDur)
@@ -9434,7 +9741,7 @@ var AVLAG = AVDEF;     // 全局默认：服务端为准，没设过就用出厂
       abSet("aRowAcct", "aAcct", "acct", t, !!(d && d.valid));
     }).catch(function(){ abSet("aRowAcct", "aAcct", "acct", "未知", false); });
     var cc = $("aCmd");
-    if(cc) cc.textContent = 'ssh -p 8022 u0_a000@' + (location.hostname || "平板IP") + ' "bash ~/restart_mm.sh"';
+    if(cc) cc.textContent = 'ssh -p 8022 u0_a263@' + (location.hostname || "平板IP") + ' "bash ~/restart_mm.sh"';
     var out = $("aOut");
     if(out) out.style.display = "none";
   }

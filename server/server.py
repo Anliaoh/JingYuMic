@@ -27,6 +27,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+
 import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -2340,6 +2341,49 @@ def cover_cache_paths(name):
     return out
 
 
+def cover_thumb(name, data, w):
+    """==jythumb== 按宽度缩封面，落盘到 COVER_DIR（`<stem>.w<N>.img`）复用。
+    失败返回 None，调用方拿原图兜底 —— 缩略图永远不该让封面变成没有。"""
+    try:
+        w = max(48, min(1200, int(w)))
+        stem = re.sub(r"\.(mp3|flac|m4a|ogg|wav|ape|aac|aiff|wma)$", "",
+                      str(name or ""), flags=re.I)
+        p = os.path.join(COVER_DIR, sanitize_filename(stem) + ".w%d.img" % w)
+        if os.path.exists(p):
+            try:
+                if os.path.getsize(p) > 0:
+                    with open(p, "rb") as f:
+                        return f.read()
+            except Exception:
+                pass
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as im:
+            # 透明底先垫白，不然 convert("RGB") 会把透明区压成黑块
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            if im.width > w:
+                h = max(1, int(round(im.height * w / float(im.width))))
+                im = im.resize((w, h), Image.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=82, optimize=True)
+        out = buf.getvalue()
+        try:
+            with open(p, "wb") as f:
+                f.write(out)
+        except Exception:
+            pass
+        return out
+    except Exception as e:
+        log("cover thumb(w) fail %r %r" % (name, e))
+        return None
+
+
 def _img_side(b):
     """返回图片最长边像素；解析失败返回 0。用来比较两张封面图谁更清晰。"""
     try:
@@ -4185,7 +4229,7 @@ def lan_ip():
     """本机在局域网里的地址（电视要能直接拉这个地址上的 mp4）"""
     try:
         sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sk.connect(("192.168.31.1", 9))
+        sk.connect(("8.8.8.8", 80))   # 只为选出口网卡，不发包；别用内网地址
         ip = sk.getsockname()[0]
         sk.close()
         return ip
@@ -6239,6 +6283,20 @@ def _default_did():
         return ""
 
 
+# ==jyword== 逐字歌词的标签：`<偏移,时长>`（洛雪/源D，毫秒、相对行首）、
+# `<mm:ss.xx>`（A2 绝对时间戳）、`[[mm:ss.xx]]`（双括号写法）。
+# 中文歌的歌词源现在基本都是逐字格式，正文长这样：
+#     [00:17.60]<0,301>远<301,288>方<589,508>煽<1097,581>风
+# 桌面小组件(/api/widget)是拿 _lrc_lines() 切出来的纯文本直接显示的，
+# 标签不剥就整条挂在桌面上（2026-12-02 用户报「主要是中文歌有问题」）。
+# PC 端不受影响：它有 ==jykaraoke== 走 words 渲染，标签是它的数据源，别在 serve_lyric 里剥。
+_JY_WORD_TAG = re.compile(
+    r"<-?\d{1,6},\d{1,6}>"
+    r"|<\d{1,2}:\d{1,2}(?:[.:]\d{1,3})?>"
+    r"|\[\[\d{1,2}:\d{1,2}(?:[.:]\d{1,3})?\]\]"
+)
+
+
 def _lrc_lines(text):
     out = []
     for m in re.finditer(r"\[(\d+):(\d+(?:[.:]\d+)?)\]([^\[]*)", text or ""):
@@ -6246,7 +6304,7 @@ def _lrc_lines(text):
             t = int(m.group(1)) * 60 + float(m.group(2).replace(":", "."))
         except Exception:
             continue
-        s = (m.group(3) or "").strip()
+        s = _JY_WORD_TAG.sub("", m.group(3) or "").strip()
         if s:
             out.append((t, s))
     out.sort(key=lambda x: x[0])
@@ -8828,6 +8886,103 @@ def _slot_put(key, out, allp=None):
                 s.pop(k, None)
 
 
+# ==jyrecstale== v4.71 冷 key 先用旧结果顶着，后台重算。
+# 为什么要它：key 里有「播放事件 / 80」和「红心 / 8」两个分桶，
+# 听满 80 首、红心满 8 个、跨进程重启、换 limit（10 与 12）都会让 key 变冷。
+# 以前变冷就同步重算，实测 6~14 秒（偶发更久），前端只能一直显示「正在生成推荐…」——
+# 用户说的「发现页加载还是很慢，没有提前缓存吗」就是这件事。
+# 现在：同一天 + 同一组标签口径（tags 段和 tagmode 段都一样）的旧结果直接顶上，
+# 立刻返回，同时起一个后台线程真算一遍，下次进来就是新的。
+# 只认同口径 —— 换了标签必须真算，否则用户选了「华语」却看到上一批跑题的歌。
+def _slot_stale(key):
+    """有没有「同一口味口径」的旧结果可以顶替。没有就 None。
+
+    v4.72：范围从「今天」放宽到「今天 or 昨天」。
+    为什么要放宽：跨天那一刻每一把 key 都是冷的 —— 哪怕进程整夜没停，
+    `_slot_get` 也会把昨天的槽当过期清掉，于是「每天早上第一次点发现」
+    还是要真算一次（6~14 秒）。而推荐本身一天只换一批，昨天的同一套
+    拿来做**占位**完全够用：返回时带 stale=true，前端几秒后自己换成新的。
+    排序仍然是「今天 > 昨天」「同 limit > 不同 limit」。
+    """
+    try:
+        want = str(key or "").split("|")
+        if len(want) < 8:
+            return None
+        w_day, w_tags, w_tm = want[0], want[2], want[7]
+        w_lim = want[3]
+    except Exception:
+        return None
+    today = time.strftime("%Y%m%d")
+    if w_day != today:
+        return None
+    prev = time.strftime("%Y%m%d", time.localtime(time.time() - 86400))
+    best, best_sc = None, None
+    with _data_lock:
+        for k, e in list(_slots().items()):
+            p = str(k).split("|")
+            if len(p) < 8:
+                continue
+            if p[2] != w_tags or p[7] != w_tm:
+                continue                      # 别的标签口径，别拿来顶
+            if p[0] == today:
+                day_sc = 1
+            elif p[0] == prev:
+                day_sc = 0
+            else:
+                continue                      # 更早的日子没价值（口味早变了）
+            out = e.get("out")
+            if not isinstance(out, dict):
+                continue
+            if not ((out.get("online") or []) or (out.get("local") or [])):
+                continue                      # 空的降级结果没有顶替价值
+            # 优先同 limit（10 与 12 的内容不同，但凑合能用，排后面）
+            sc = (day_sc, 1 if p[3] == w_lim else 0, float(e.get("ts") or 0))
+            if best is None or sc > best_sc:
+                best, best_sc = out, sc
+    return best
+
+
+# 后台重算的 key 集合：同一把 key 只允许一个线程在算，否则 6 个并发请求
+# 会同时叫醒 6 个重算，等于把上游打得更死（预热那次就是这么被拖慢的）。
+_rec_wake_lock = threading.Lock()
+_rec_wake_runs = set()
+# 线程本地标记：置 1 表示「我这次是真要算，别拿旧结果顶我」。
+# 没有它，后台重算线程会自己命中 _slot_stale 又触发一次叫醒 —— 永远算不完。
+_rec_fresh_tl = threading.local()
+
+
+def _rec_wake(kw, limit, tags, seed, likes, tagmode):
+    """叫醒一次后台重算（不阻塞调用方）。"""
+    try:
+        key = _rec_key(kw, limit, tags, seed, tagmode, likes)
+    except Exception:
+        return
+    with _rec_wake_lock:
+        if key in _rec_wake_runs or len(_rec_wake_runs) >= 4:
+            return
+        _rec_wake_runs.add(key)
+
+    def _do():
+        _rec_fresh_tl.on = 1
+        try:
+            recommend_sf(kw, limit, tags=tags, seed=seed, likes=likes,
+                         tagmode=tagmode, fresh=True)
+            log("REC stale: 后台重算完成 %s" % key)
+        except Exception as e:
+            log("REC stale 后台重算失败: %r" % (e,))
+        finally:
+            _rec_fresh_tl.on = 0
+            with _rec_wake_lock:
+                _rec_wake_runs.discard(key)
+
+    try:
+        threading.Thread(target=_do, name="jy-rec-wake", daemon=True).start()
+    except Exception as e:
+        with _rec_wake_lock:
+            _rec_wake_runs.discard(key)
+        log("REC stale 起线程失败: %r" % (e,))
+
+
 def _rec_key(kw, limit, tags, seed, tagmode=None, likes=None):
     """每日推荐的缓存 key。
 
@@ -8863,8 +9018,13 @@ def _rec_key(kw, limit, tags, seed, tagmode=None, likes=None):
         limit, str(seed or ""), len(_events()) // 80, _lh, _tm)
 
 
-def recommend_sf(kw=None, limit=12, tags=None, seed="", likes=None, tagmode=None):
-    """recommend() 的单飞包装。热了就直接走缓存返回，热路径只多算一次 key。"""
+def recommend_sf(kw=None, limit=12, tags=None, seed="", likes=None, tagmode=None,
+                 fresh=False):
+    """recommend() 的单飞包装。热了就直接走缓存返回，热路径只多算一次 key。
+
+    fresh=True 表示「这次必须真算」（预热线程、后台重算线程用），
+    否则冷 key 会先被 _slot_stale 的旧结果顶掉，那样缓存永远刷不新。
+    """
     tags = [str(t).strip() for t in (tags or []) if str(t).strip()]
     # limit 夹住（和 recommend() 里同一套规则）：它会被拿去算候选池门槛和缓存 key
     try:
@@ -8883,6 +9043,27 @@ def recommend_sf(kw=None, limit=12, tags=None, seed="", likes=None, tagmode=None
     _hot = _slot_get(key)
     if _hot is not None:
         return _ensure_topics_in(_hot, tags)
+    # ==jyrecstale== 冷 key：先用「今天同口径」的旧结果顶着，后台重算。
+    # 判据顺序很重要 —— 先看有没有能顶的，再决定要不要进去排队算，
+    # 否则一次冷启动就要把 HTTP 线程按在 recommend() 里 6~14 秒。
+    if not fresh and not getattr(_rec_fresh_tl, "on", 0):
+        # 刚重启时槽表是空的，但磁盘里有今天那份 —— 先读进来，
+        # 否则「进程刚起就点发现」还是得等真算一遍（这条路径以前要 6~14 秒）。
+        if not _daily_disk_loaded:
+            try:
+                _load_daily_disk()
+            except Exception as _e:
+                log("REC stale: 读盘缓存失败 %r" % (_e,))
+        _st = _slot_stale(key)
+        if _st is not None:
+            _rec_wake(kw, limit, tags, seed, likes, tagmode)
+            _o = _ensure_topics_in(_st, tags)
+            if _o is _st:
+                _o = dict(_o)             # 别把 stale 标记写进缓存本体
+            _o["stale"] = True
+            log("REC stale: 冷 key 用旧结果顶上，后台重算（limit=%s tags=%s）"
+                % (limit, ",".join(tags or [])))
+            return _o
     # ---- 抢票：只有「拿到票」的那个线程去算，其余等它的 Event
     with _rec_sf_lock:
         run = _rec_sf_runs.get(key)
@@ -9380,7 +9561,8 @@ def _rec_warmer(interval=900, first_delay=1):
             for _lim in (10, 12):
                 for _tm in ("auto", None):
                     try:
-                        _wr = recommend_sf(None, _lim, tags=[], seed="", likes=[], tagmode=_tm)
+                        _wr = recommend_sf(None, _lim, tags=[], seed="", likes=[], tagmode=_tm,
+                                           fresh=True)
                     except Exception as _e:
                         log("REC warmer(%s,%s) fail: %r" % (_lim, _tm, _e))
                         continue
@@ -9394,6 +9576,22 @@ def _rec_warmer(interval=900, first_delay=1):
                     continue
                 break
             log("REC warmer: refreshed daily cache")
+            # v4.71：用户手选了标签的话，pick 那条 key 也要预热 ——
+            # 原来只热 tags=[]，于是「带标签的人」每次进发现页都是冷算（实测 3.0 秒）。
+            # 放在 auto 之后跑，别跟首屏抢上游名额。
+            try:
+                with _data_lock:
+                    _ptags = [str(t).strip() for t in (_jy.get("tags") or []) if str(t).strip()]
+                if _ptags:
+                    for _lim in (10, 12):
+                        try:
+                            recommend_sf(None, _lim, tags=_ptags, seed="", likes=[],
+                                         tagmode="pick", fresh=True)
+                        except Exception as _e:
+                            log("REC warmer pick(%s) fail: %r" % (_lim, _e))
+                    log("REC warmer: pick 槽已预热 %s" % ",".join(_ptags))
+            except Exception as e:
+                log("REC warmer pick error: %r" % (e,))
         except Exception as e:
             log("REC warmer error: %r" % (e,))
         try:
@@ -10397,7 +10595,11 @@ class Handler(BaseHTTPRequestHandler):
                             "name": s,
                             "artist": _a,
                             "title": _t,
-                            "cover": _cov,
+                            # ==jycoverurl== 以前这里是 bool，前端拼成 "http://…:58091true"
+                            # 先 404 一次再退回 /api/cover —— 每首封面都白跑一轮请求。
+                            # 现在直接给缩略图地址，前端拿到就能用（w=200 走服务端缓存）。
+                            "cover": ("/api/cover?name=" + urllib.parse.quote(s) + "&w=200") if _cov else "",
+                            "hascover": _cov,
                             "hicover": _hi,
                             "lrc": (sanitize_filename(s) + ".lrc") in lrc_have,
                         })
@@ -10434,6 +10636,18 @@ class Handler(BaseHTTPRequestHandler):
                 data = hi if _img_side(hi) >= _img_side(norm) else norm
                 if not data:
                     return self._json({"ok": False, "msg": "no cover"}, 404)
+                # ==jythumb== w= 出缩略图。发现页/列表一屏几十张，原图 1000px≈150KB，
+                # 30 张就是 4~5MB —— 平板 WebView 光解码就卡住，这才是「发现页慢」的主因。
+                # 按请求宽度缩一份落盘复用；big=1（大图/唱片页）不走这条路。
+                _w = 0
+                try:
+                    _w = int(g("w") or 0)
+                except Exception:
+                    _w = 0
+                if _w > 0 and not g("big"):
+                    _thumb = cover_thumb(name, data, _w)
+                    if _thumb:
+                        data = _thumb
                 self.send_response(200)
                 ctype = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else (
                     "image/gif" if data[:3] == b"GIF" else "image/jpeg")
@@ -10467,6 +10681,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "msg": str(e)}, 404)
                 if not data:      # ==jy_ocov_disk== 兜底：空数据当 404，别回 200 空图（前端走 onerror 兜底）
                     return self._json({"ok": False, "msg": "no cover"}, 404)
+                # ==jyocovthumb== 源站封面是原图（实测 27KB~155KB 一张），发现页十几张卡一起拉，
+                # 平板上就是一两 MB 的白等。按 w= 缩一份落盘复用，和本地封面同一套缓存。
+                try:
+                    _w = int(g("w") or 0)
+                except Exception:
+                    _w = 0
+                if _w > 0:
+                    _t = cover_thumb("ocov_" + mid, data, _w)
+                    if _t:
+                        data = _t
                 self.send_response(200)
                 ctype = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else (
                     "image/gif" if data[:3] == b"GIF" else "image/jpeg")
@@ -11035,6 +11259,22 @@ class Handler(BaseHTTPRequestHandler):
                 with _data_lock:
                     _jy["tags"] = tags[:16]
                     save_data()
+                # v4.71：标签一变，pick 那条 key 就是冷的（首次实测 3.0 秒）。
+                # 这里顺手把新标签在后台算一遍，用户下一次进发现页就不用等。
+                # 只算、不改界面；失败了下次请求自然会自己算。
+                try:
+                    def _warm_pick(_t):
+                        for _lim in (10, 12):
+                            try:
+                                recommend_sf(None, _lim, tags=_t, seed="", likes=[],
+                                             tagmode="pick", fresh=True)
+                            except Exception:
+                                pass
+                    if tags[:16]:
+                        threading.Thread(target=_warm_pick, args=(list(tags[:16]),),
+                                         name="jy-warm-pick", daemon=True).start()
+                except Exception:
+                    pass
                 return self._json({"ok": True, "tags": tags[:16]})
 
             # ---------------- JY-VOL: 前端音量入口（58091 上的 /setvolume）
