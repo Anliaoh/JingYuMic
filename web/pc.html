@@ -8665,6 +8665,27 @@ $("lyr").onclick = function(e){ if(e.target === $("lyr") || e.target.classList.c
   setInterval(function(){ instrPull(); }, 5000);
 })();
 
+/* ---------------- 音箱控制通道告警（==jyplayfail2==） ----------------
+   音箱的云端控制通道（ubus）会时通时断。断的时候「播放指令根本没送到设备」，
+   服务端已经做到不换歌、原地重试，但彻底断掉后会停手等通道恢复 ——
+   以前这一步完全静默，老师只看到「突然没声了」，会当成歌本身有问题。
+   这里每 10 秒问一次服务端有没有告警，同一次事故（同一个 ts）只弹一遍。 */
+(function(){
+  var seenTs = 0;
+  setInterval(function(){
+    if(!DID || DID === "0") return;
+    api("/jy_chanstat?did=" + encodeURIComponent(DID)).then(function(d){
+      var a = d && d.alert;
+      if(!a || !a.ts) return;
+      if(a.ts <= seenTs) return;
+      /* 超过 10 分钟的旧事故不再弹（页面可能刚打开，别吓人一跳） */
+      if((Date.now() / 1000) - a.ts > 600){ seenTs = a.ts; return; }
+      seenTs = a.ts;
+      toast(a.msg || "音箱控制通道不通，请重启音箱再试");
+    }).catch(function(){});
+  }, 10000);
+})();
+
 /* ---------------- 输出设备切换 ---------------- */
 /* ---------------- 输出设备：可多选（音箱 / 电脑音响） ---------------- */
 function membText(){
