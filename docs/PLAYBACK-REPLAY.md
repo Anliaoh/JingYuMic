@@ -118,18 +118,26 @@
 
 ## 七、修复代码在哪
 
-这套判断和推送都发生在**播放后端（配套补丁）**里，不在本仓库：
+**可照搬的逻辑在本文第九节**（已抽成不含任何第三方接口的版本）。
+真正跑在设备上的那份是**播放后端（配套补丁）**里的 `device_player.py`，那个文件不发：
 
-| 内容 | 位置 |
-| --- | --- |
-| 静音顶替、切歌入口、定时器守卫 | 后端补丁 `device_player.py` |
-| 状态接口与设备通道 | 后端补丁 `api/routers/device.py` |
-| 前端对应的通道告警轮询 | `web/pc.html`（本仓库有） |
+| 内容 | 位置 | 本仓库有没有 |
+| --- | --- | --- |
+| 静音顶替、切歌入口、定时器守卫 | 后端补丁 `device_player.py` | **没有**（逻辑见第九节） |
+| 状态接口与设备通道 | 后端补丁 `api/routers/device.py` | **没有** |
+| 前端对应的通道告警轮询 | `web/pc.html` | 有 |
 
-后端补丁不随本仓库分发：它依赖第三方云服务接口，本仓库是「as-is 分享版」，
-只含本地曲库与前端能力（见 `docs/OPTIONAL-ONLINE-SOURCES.md`）。
-所以 `web/pc.html` 里那段通道告警轮询在本仓库环境会拿到 404，代码里已 `catch` 静默降级，
-每 10 秒一次、不影响任何功能。
+`device_player.py` 不发的理由见
+[`PLAYBACK-FIXES.md` 第八节](./PLAYBACK-FIXES.md#8-这些修复不给为什么)：
+它是**上游开源项目的修改版**（3672 行里 99% 是别人的代码），整份再分发要处理上游许可证与署名；
+里面确实没有密钥、没有真实设备 ID —— 不发是**版权与归属**问题，不是保密问题。
+所以要发就发逻辑，不发整份文件。
+
+后端补丁剩下的部分依赖第三方云服务接口（账号、扫码、对话轮询、设备控制通道），
+那部分不随本仓库分发，见 [`docs/OPTIONAL-ONLINE-SOURCES.md`](./OPTIONAL-ONLINE-SOURCES.md)。
+
+顺带一个已知的小瑕疵：`web/pc.html` 里那段通道告警轮询打的是后端补丁提供的路由，
+在本仓库环境会拿到 404，代码里已 `catch` 静默降级，每 10 秒一次、不影响任何功能。
 
 ## 八、还没做的
 
@@ -137,3 +145,72 @@
   不校验「是不是本曲」。若闹钟或语音播报撞上定时器，会被误判成从开头重放而强切。
 - 中途被语音打断、位置回落到 0，同样会被判成「从开头重放」。已有切片续播能力可以顶回原位，
   但目前只接在闹钟还原路径上。
+
+## 九、可照着自己改（不含任何第三方接口）
+
+核心就一句话：**在停播之前，先把当前曲目换成一个 1.489 秒的静音 URL。**
+下面把三处改动抽出来，只保留与具体设备无关的部分（第 0 节三个抽象动作见
+[`PLAYBACK-FIXES.md`](./PLAYBACK-FIXES.md)）。
+
+**① 静音推送 + 地址兜底**
+
+```python
+SILENCE_URL_PATH = "/static/silence.mp3"      # 1.489 秒的静音，放你自己的静态目录
+
+async def push_silence(next_url=""):
+    # 地址优先从「下一首的地址」里取 origin；取不到时用配置里的对外地址。
+    # 绝不能回退 127.0.0.1 —— 设备是另一台机器，它访问 127.0.0.1 是它自己。
+    m = re.match(r"(https?://[^/]+)", str(next_url or ""))
+    origin = m.group(1) if m else f"http://{config.hostname}:{config.public_port}"
+    await play_url(origin + SILENCE_URL_PATH)   # 注意：推送时不带曲目标签
+    await asyncio.sleep(0.8)                    # 给设备换轨的时间
+```
+
+**② 「下一首」入口：先排出去，与准备工作并行**
+
+```python
+async def play_next(self):
+    try:
+        if not single_loop_mode and self.is_playing:
+            t = getattr(self, "_silence_task", None)
+            if t is None or t.done():
+                self._silence_task = asyncio.create_task(push_silence(""))
+                log.info("[SILENCE] 切歌入口提前顶替已排程")
+    except Exception as e:
+        log.debug(f"[SILENCE] 入口提前顶替跳过: {e!r}")
+    return await self._play_next()
+```
+
+**③ 播放入口内部：复用已排程的任务，不重复推送**
+
+```python
+if not single_loop_mode and was_playing:
+    t = getattr(self, "_silence_task", None)
+    if t is not None:
+        try:
+            await t
+        except Exception as e:
+            log.debug(f"[SILENCE] 等提前顶替完成出错: {e!r}")
+        self._silence_task = None
+    else:
+        await push_silence(url)      # 自动切歌没排过，照原逻辑补一次
+await stop()
+await play_url(new_url)
+```
+
+**四个必须照抄的约束**（这几条都是踩出来的）：
+
+| 约束 | 不遵守会怎样 |
+| --- | --- |
+| 推送静音时**不带曲目标签** | 带了标签，设备会把静音当成一首歌记住，后面「上一首」会拿到它 |
+| 地址兜底**不能回退 `127.0.0.1`** | 设备是另一台机器，访问 127.0.0.1 是它自己，静音永远推不到 |
+| **只挂在手动/语音切歌入口**，自动切歌走另一条路 | 挂到自动切歌上，会提前切掉自然播完那首歌的尾巴 |
+| 排了任务就**必须有地方 await 它** | 只 `create_task` 不 await，异常被吞、失败也没人知道 |
+
+**别期待它把窗口压到 0。** 推送本身走控制通道，0.5~1 秒是这条通道的下限，
+提前排程只是让这 1 秒不被「找歌 / 探测时长 / 结尾分析」堵得更久。
+我们实测改完仍是 1 秒 —— 收益在于**旧文件的重复拉取从 3 次降到 1~2 次**，以及声学上那一小段被静音盖住了。
+
+> 顺带一句：如果你能在**指令到达之前**就知道要切歌（比如长连接推送、或者前端先发预通知），
+> 那这条修复根本不是必需的 —— 直接先推静音再等指令即可。
+
